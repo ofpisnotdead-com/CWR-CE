@@ -13,31 +13,6 @@ extern ParamFile Remaster;
 
 #include <Poseidon/Input/InputSubsystem.hpp>
 
-namespace
-{
-
-bool HasGlExtension(const char* extensionName)
-{
-    if (!extensionName || !*extensionName)
-        return false;
-
-    GLint count = 0;
-    glGetIntegerv(GL_NUM_EXTENSIONS, &count);
-    if (count <= 0)
-        return false;
-
-    for (GLint i = 0; i < count; ++i)
-    {
-        const char* ext = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
-        if (ext && strcmp(ext, extensionName) == 0)
-            return true;
-    }
-
-    return false;
-}
-
-} // namespace
-
 void TextBankGL33::StartFrame()
 {
     InitDetailTextures();
@@ -374,8 +349,17 @@ int TextBankGL33::FreeTextureMemory()
         return static_cast<int>(available);
     };
 
+    if (!_vramQueries)
+    {
+        GLint count = 0;
+        glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+        _vramQueries = Poseidon::DetectVramQueries(
+            count,
+            [](int i) { return reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i))); });
+    }
+
     // Try GL_NVX_gpu_memory_info (NVIDIA)
-    if (HasGlExtension("GL_NVX_gpu_memory_info"))
+    if (_vramQueries->nvxGpuMemoryInfo)
     {
         GLint totalMemKB = 0;
         glGetIntegerv(0x9048, &totalMemKB); // GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
@@ -388,7 +372,7 @@ int TextBankGL33::FreeTextureMemory()
     }
 
     // Try GL_ATI_meminfo (AMD)
-    if (HasGlExtension("GL_ATI_meminfo"))
+    if (_vramQueries->atiMeminfo)
     {
         GLint atiInfo[4] = {};
         glGetIntegerv(0x87FC, atiInfo); // TEXTURE_FREE_MEMORY_ATI
