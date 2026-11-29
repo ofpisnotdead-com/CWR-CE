@@ -152,6 +152,7 @@ set(POSEIDON_TEST_SOURCES
     Graphics/test_gl33_draw_run.cpp
     Graphics/test_gl33_decal_array.cpp
     Graphics/test_gl33_vram_query.cpp
+    Graphics/test_gl33_uniform_ring.cpp
     Graphics/test_fan_decompose.cpp
     Graphics/test_zbias_math.cpp
     Graphics/test_mipmap_layout.cpp

@@ -2,6 +2,7 @@
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
 #include <PoseidonGL33/GL33LightIndices.hpp>
+#include <PoseidonGL33/GL33UniformRing.hpp>
 #include <PoseidonGL33/GL33UploadSnapshot.hpp>
 #include <PoseidonGL33/ShaderSources.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -107,14 +108,38 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 static float s_vsShadow[284] = {}; // 71 vec4 slots through SlotLandGrid
 static float s_psShadow[108] = {}; // 27 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd
 
+// VSConstants (binding 0) and PSConstants (binding 1) stream through rings:
+// each changed block is appended and bound by range, never overwritten.
+static constexpr int kUniformRingSize = 1 << 20;
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;
 static GLuint s_psUBO = 0;
+static Poseidon::GL33UniformRingCursor s_vsRing(kUniformRingSize, 256);
+static Poseidon::GL33UniformRingCursor s_psRing(kUniformRingSize, 256);
 
 // Cached copy of s_worldUBO slot 0, used to dedupe matrix uploads
 static float s_worldSlot0[16] = {};
 static bool s_worldSlot0Valid = false;
 static Poseidon::GL33UploadSnapshot<sizeof(s_vsShadow)> s_vsUploadSnapshot;
+static Poseidon::GL33UploadSnapshot<sizeof(s_psShadow)> s_psUploadSnapshot;
+
+static int UniformOffsetAlignment()
+{
+    GLint alignment = 0;
+    glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
+    return alignment > 0 ? alignment : 256;
+}
+
+static void PushUniformBlock(GLuint buffer, Poseidon::GL33UniformRingCursor& ring, GLuint binding, const void* data,
+                             int size)
+{
+    const Poseidon::GL33UniformRingCursor::Slot slot = ring.Next(size);
+    GL33Bind::UniformBuffer(buffer);
+    if (slot.orphan)
+        glBufferData(GL_UNIFORM_BUFFER, kUniformRingSize, nullptr, GL_STREAM_DRAW);
+    glBufferSubData(GL_UNIFORM_BUFFER, slot.offset, size, data);
+    glBindBufferRange(GL_UNIFORM_BUFFER, binding, buffer, slot.offset, size);
+}
 
 // LightIndices UBO (binding 3): light indices packed as bytes (.x = 0..3, .y = 4..7) and a count in .z
 static GLuint s_lightIndicesUBO = 0;
@@ -142,12 +167,7 @@ void EngineGL33::FlushVSConstants()
         return;
     }
 
-    GL33Bind::UniformBuffer(s_vsUBO);
-#ifdef __APPLE__
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(s_vsShadow), nullptr, GL_STREAM_DRAW);
-#endif
-    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(s_vsShadow), s_vsShadow);
-
+    PushUniformBlock(s_vsUBO, s_vsRing, 0, s_vsShadow, sizeof(s_vsShadow));
     s_vsUploadSnapshot.Record(s_vsUBO, s_vsShadow);
 }
 
@@ -161,19 +181,10 @@ void EngineGL33::FlushPSConstants()
     // ~50 ns vs a glBufferSubData with implicit-sync risk on an in-use buffer).
     // Alt+Enter/reset recreates s_psUBO; the new buffer starts empty even when
     // the CPU shadow copy has not changed, so the cache must be keyed by UBO id.
-    static float s_psUploaded[sizeof(s_psShadow) / sizeof(float)] = {};
-    static bool s_psEverUploaded = false;
-    static GLuint s_psUploadedUBO = 0;
-    if (s_psEverUploaded && s_psUploadedUBO == s_psUBO && memcmp(s_psUploaded, s_psShadow, sizeof(s_psShadow)) == 0)
+    if (s_psUploadSnapshot.Matches(s_psUBO, s_psShadow))
         return;
-    GL33Bind::UniformBuffer(s_psUBO);
-#ifdef __APPLE__
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(s_psShadow), nullptr, GL_STREAM_DRAW);
-#endif
-    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(s_psShadow), s_psShadow);
-    memcpy(s_psUploaded, s_psShadow, sizeof(s_psShadow));
-    s_psEverUploaded = true;
-    s_psUploadedUBO = s_psUBO;
+    PushUniformBlock(s_psUBO, s_psRing, 1, s_psShadow, sizeof(s_psShadow));
+    s_psUploadSnapshot.Record(s_psUBO, s_psShadow);
 }
 
 void EngineGL33::UploadPSConstant(int reg, const float* data)
@@ -197,13 +208,10 @@ void EngineGL33::InitVertexShaders()
     s_vsTerrainObj = CompileGLShader(GL_VERTEX_SHADER, "vsTerrain");
     s_vsWaterInstObj = CompileGLShader(GL_VERTEX_SHADER, "vsWaterInst");
 
-    // Bind the VS UBO to base 0 once; subsequent FlushVSConstants only
-    // update buffer contents.
     glGenBuffers(1, &s_vsUBO);
-    glBindBuffer(GL_UNIFORM_BUFFER, s_vsUBO);
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(s_vsShadow), nullptr, GL_DYNAMIC_DRAW);
-    glBindBufferBase(GL_UNIFORM_BUFFER, 0, s_vsUBO);
+    s_vsRing = Poseidon::GL33UniformRingCursor(kUniformRingSize, UniformOffsetAlignment());
     s_vsUploadSnapshot.Invalidate();
+    FlushVSConstants();
 
     // WorldInstances array UBO (binding 2) — 256 mat4 = 16 KB, the GL 3.3
     // minimum guaranteed UBO size. Slot 0 = the classic per-draw world
@@ -532,12 +540,7 @@ void EngineGL33::SetLandClipParams(float mode, Vector3Par boundingCenter)
         return;
     }
     memcpy(dst, v, sizeof(v));
-    if (!s_vsUBO)
-    {
-        return;
-    }
-    GL33Bind::UniformBuffer(s_vsUBO);
-    glBufferSubData(GL_UNIFORM_BUFFER, VSConst::SlotHmParams1 * 4 * sizeof(float), sizeof(v), v);
+    FlushVSConstants();
 }
 
 void EngineGL33::UploadWorldInstances(const float* matrices, int count)
@@ -577,14 +580,7 @@ void EngineGL33::UploadVSWorldMatrix(const float worldMatrix[16])
         glBufferSubData(GL_UNIFORM_BUFFER, 0, 64, worldMatrix);
         return;
     }
-    // Per-draw path: only the world matrix changed — upload its 64 bytes
-    // instead of the whole 1120-byte block (5k draws/frame at high view
-    // distance made the full flush the dominant submission cost). Other
-    // writers (materials, lights, cascade VPs) still flush the full block.
-    if (!s_vsUBO)
-        return;
-    GL33Bind::UniformBuffer(s_vsUBO);
-    glBufferSubData(GL_UNIFORM_BUFFER, VSConst::SlotWorld * 4 * sizeof(float), 64, s_vsShadow + VSConst::SlotWorld * 4);
+    FlushVSConstants();
 }
 
 void EngineGL33::UploadVSMaterialConstants(const TLMaterial& mat, bool sunEnabled)
@@ -1156,12 +1152,9 @@ void EngineGL33::InitPixelShaders()
         LOG_INFO(Graphics, "GL33: shader cache saved ({} entries)", cache.size());
     }
 
-    // Bind the PS UBO to base 1 once; subsequent FlushPSConstants only
-    // update buffer contents.
     glGenBuffers(1, &s_psUBO);
-    glBindBuffer(GL_UNIFORM_BUFFER, s_psUBO);
-    glBufferData(GL_UNIFORM_BUFFER, sizeof(s_psShadow), nullptr, GL_DYNAMIC_DRAW);
-    glBindBufferBase(GL_UNIFORM_BUFFER, 1, s_psUBO);
+    s_psRing = Poseidon::GL33UniformRingCursor(kUniformRingSize, UniformOffsetAlignment());
+    s_psUploadSnapshot.Invalidate();
 
     {
         _psConstants = PSConstants{};
