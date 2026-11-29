@@ -1912,6 +1912,17 @@ void Scene::DrawObjectsAndShadowsPass2()
     // Back-to-front by camera-space depth (farthest first).
     RadixSortRefListByFloatDesc(_drawMergers, [](const SortObject* o) { return o->zCoord; });
     // last draw alpha objects (not roads - they are already drawn)
+    bool inDecalRun = false;
+    auto setDecalRun = [&inDecalRun](bool decal)
+    {
+        if (decal == inDecalRun)
+            return;
+        if (decal)
+            GEngine->BeginDecalRun();
+        else
+            GEngine->EndDecalRun();
+        inDecalRun = decal;
+    };
     for (int i = 0; i < nDraw; i++)
     {
         SortObject* oi = _drawMergers[i];
@@ -1929,6 +1940,7 @@ void Scene::DrawObjectsAndShadowsPass2()
         if (oi->passNum == 2)
         {
             // whole-alpha object (cloudlets, <0xd0 objects): draw all of it here
+            setDecalRun(oi->object->DrawsAsDecal());
             DrawSortObject(oi);
 #if DO_STAT
             Alpha.Count(shape->Name());
@@ -1948,6 +1960,7 @@ void Scene::DrawObjectsAndShadowsPass2()
             // glass. Its opaque+cutout sections drew in pass 1; revisit it here, in
             // back-to-front order, drawing only the blend sections so they blend over
             // the already-drawn scene behind them (depth-write stays on — original parity).
+            setDecalRun(false);
             GSectionFilter = SectionClassFilter::BlendOnly;
             DrawSortObject(oi);
             GSectionFilter = SectionClassFilter::All;
@@ -1956,6 +1969,7 @@ void Scene::DrawObjectsAndShadowsPass2()
 #endif
         }
     }
+    setDecalRun(false);
     GEngine->EnableReorderQueues(true);
 }
 

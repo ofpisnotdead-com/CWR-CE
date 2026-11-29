@@ -72,11 +72,20 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
     int n = triq._triangleQueue.Size();
     if (n > 0)
     {
-        // Upload the deferred vertex range before any draw consumes it.
-        UploadPendingVertices();
-
         if (index == MaxTriQueues - 1)
             FlushAllQueues(queue, index);
+
+        if (_decalRun)
+        {
+            if (!_decalDraws.Fits(n, IndexBufferLength))
+                SubmitDecalRun();
+            _decalDraws.Add(triq._texture, triq._level, triq._special, triq._passId, triq._triangleQueue.Data(), n);
+            triq._triangleQueue.Clear();
+            return;
+        }
+
+        // Upload the deferred vertex range before any draw consumes it.
+        UploadPendingVertices();
 
         ApplyPassState(triq._texture, triq._level, Poseidon::render::SplitLegacy(triq._special), triq._passId,
                        PipelineVertexInput::Screen);
@@ -102,24 +111,8 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
         // its shader and rebinds the mesh VAO.
         InvalidatePipelineCache();
 
-        // Upload indices
-        int indexOffset = 0;
-        int ibSize = n * sizeof(WORD);
         Poseidon::render::ibo::BindOnActiveVao(_ibo);
-
-        if (n + queue._indexBufferUsed <= IndexBufferLength && !queue._firstIndex)
-        {
-            indexOffset = queue._indexBufferUsed;
-            glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, indexOffset * sizeof(WORD), ibSize, triq._triangleQueue.Data());
-        }
-        else
-        {
-            queue._firstIndex = false;
-            indexOffset = 0;
-            glBufferData(GL_ELEMENT_ARRAY_BUFFER, IndexBufferLength * sizeof(WORD), nullptr, GL_DYNAMIC_DRAW);
-            glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, ibSize, triq._triangleQueue.Data());
-        }
-        queue._indexBufferUsed = indexOffset + n;
+        const int indexOffset = UploadQueueIndices(queue, triq._triangleQueue.Data(), n);
 
         // Bind vertex buffer
         glBindBuffer(GL_ARRAY_BUFFER, _vbo);
@@ -140,6 +133,80 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
 
         triq._triangleQueue.Clear();
     }
+}
+
+int EngineGL33::UploadQueueIndices(QueueGL33& queue, const WORD* indices, int n)
+{
+    int indexOffset = 0;
+    const int ibSize = n * sizeof(WORD);
+    if (n + queue._indexBufferUsed <= IndexBufferLength && !queue._firstIndex)
+    {
+        indexOffset = queue._indexBufferUsed;
+        glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, indexOffset * sizeof(WORD), ibSize, indices);
+    }
+    else
+    {
+        queue._firstIndex = false;
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, IndexBufferLength * sizeof(WORD), nullptr, GL_DYNAMIC_DRAW);
+        glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, ibSize, indices);
+    }
+    queue._indexBufferUsed = indexOffset + n;
+    ++Poseidon::gPerfStreamUploads;
+    return indexOffset;
+}
+
+void EngineGL33::BeginDecalRun()
+{
+    if (_decalRun)
+        return;
+    FlushAndFreeAllQueues(_queueNo);
+    _decalRun = true;
+}
+
+void EngineGL33::EndDecalRun()
+{
+    if (!_decalRun)
+        return;
+    FlushAndFreeAllQueues(_queueNo);
+    _decalRun = false;
+}
+
+void EngineGL33::SubmitDecalRun()
+{
+    if (_decalDraws.Empty())
+        return;
+    UploadPendingVertices();
+    if (!_vaoScreen || !_vbo || !_ibo)
+    {
+        _decalDraws.Clear();
+        return;
+    }
+
+    GL33Bind::Vao(_vaoScreen);
+    Poseidon::render::ibo::BindOnActiveVao(_ibo);
+    const auto& indices = _decalDraws.Indices();
+    const int base = UploadQueueIndices(_queueNo, indices.data(), static_cast<int>(indices.size()));
+    glBindBuffer(GL_ARRAY_BUFFER, _vbo);
+
+    for (const auto& draw : _decalDraws.Draws())
+    {
+        ApplyPassState(draw.texture, draw.level, Poseidon::render::SplitLegacy(draw.special), draw.passId,
+                       PipelineVertexInput::Screen);
+        GL33Bind::Vao(_vaoScreen);
+        FlushVSConstants();
+        FlushPSConstants();
+        glDrawElements(GL_TRIANGLES, draw.indexCount, GL_UNSIGNED_SHORT,
+                       (void*)(intptr_t)((base + draw.firstIndex) * sizeof(WORD)));
+        ++Poseidon::gPerfDrawCalls;
+
+        DrawItem item = {};
+        item.isTLDraw = false;
+        item.specFlags = Poseidon::render::SplitLegacy(draw.special);
+        item.passId = draw.passId;
+        _drawItems.push_back(item);
+    }
+    InvalidatePipelineCache();
+    _decalDraws.Clear();
 }
 
 void EngineGL33::FlushAndFreeQueue(QueueGL33& queue, int index)
@@ -211,6 +278,7 @@ void EngineGL33::FlushAndFreeAllQueues(QueueGL33& queue, bool nonEmptyOnly)
         if (queue._triUsed[i] && (!nonEmptyOnly || queue._tri[i]._triangleQueue.Size() > 0))
             FlushAndFreeQueue(queue, i);
     }
+    SubmitDecalRun();
 }
 
 void EngineGL33::FlushAllQueues(QueueGL33& queue, int skip)
@@ -447,6 +515,7 @@ void EngineGL33::UploadPendingVertices()
     glBindBuffer(GL_ARRAY_BUFFER, _vbo);
     glBufferSubData(GL_ARRAY_BUFFER, first * sizeof(TLVertex), (used - first) * sizeof(TLVertex), &_vboMirror[first]);
     _vboUploadedVerts = used;
+    ++Poseidon::gPerfStreamUploads;
 }
 
 void EngineGL33::EnableReorderQueues(bool enableReorder)

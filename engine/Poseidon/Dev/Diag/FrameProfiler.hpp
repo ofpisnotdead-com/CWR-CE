@@ -50,6 +50,7 @@ class FrameProfiler
         std::array<float, PhaseCount> ms{};
         float totalMs = 0.f;
         int drawCalls = 0;
+        int streamUploads = 0;
     };
 
     struct PhaseStats
@@ -75,11 +76,12 @@ class FrameProfiler
         _lastMark = now;
     }
 
-    void EndFrame(int drawCalls)
+    void EndFrame(int drawCalls, int streamUploads)
     {
         const TimePoint now = Clock::now();
         _current.totalMs = DurMs(_frameStart, now);
         _current.drawCalls = drawCalls;
+        _current.streamUploads = streamUploads;
         _ring[_head] = _current;
         _head = (_head + 1) % kRingSize;
         if (_count < kRingSize)
@@ -117,12 +119,11 @@ class FrameProfiler
 
     float AvgDrawCalls() const
     {
-        if (_count == 0)
-            return 0.f;
-        long long sum = 0;
-        for (int i = 0; i < _count; i++)
-            sum += Frame(i).drawCalls;
-        return static_cast<float>(sum) / _count;
+        return Average([](const FrameRecord& r) { return r.drawCalls; });
+    }
+    float AvgStreamUploads() const
+    {
+        return Average([](const FrameRecord& r) { return r.streamUploads; });
     }
 
     void Reset()
@@ -138,6 +139,17 @@ class FrameProfiler
     static float DurMs(TimePoint a, TimePoint b)
     {
         return std::chrono::duration<float, std::milli>(b - a).count();
+    }
+
+    template <typename Get>
+    float Average(Get get) const
+    {
+        if (_count == 0)
+            return 0.f;
+        long long sum = 0;
+        for (int i = 0; i < _count; i++)
+            sum += get(Frame(i));
+        return static_cast<float>(sum) / _count;
     }
 
     template <typename Get>
