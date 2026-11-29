@@ -8,6 +8,9 @@
 #include <Poseidon/Graphics/Textures/TextureBank.hpp>
 #include <Poseidon/Graphics/Rendering/Colors.hpp>
 #include <Poseidon/Foundation/Memory/MemFreeReq.hpp>
+#include <PoseidonGL33/GL33VramQuery.hpp>
+
+#include <optional>
 
 class TextureGL33;
 class EngineGL33;
@@ -278,6 +281,8 @@ class TextBankGL33 : public AbstractTextBank
     GL33MipCacheRoot _thisFramePartialUsed;
     GL33MipCacheRoot _lastFramePartialUsed;
     GL33MipCacheRoot _previousUsed;
+
+    std::optional<Poseidon::GL33VramQueries> _vramQueries;
 
     int _thisFrameCopied;
     int _loadBoostFrames = 0; // frames left with the mip-upload budget lifted
