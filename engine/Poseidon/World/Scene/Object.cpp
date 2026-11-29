@@ -982,6 +982,13 @@ void Object::Draw(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         return;
     }
 
+    // Shapes loaded after the mission's ShapeBank::OptimizeAll get their
+    // vertex buffers here, before their first draw.
+    if (_shape->IsRenderingPending())
+    {
+        _shape->OptimizeRendering();
+    }
+
     // test if reference points to valid object
     // get object position in clipping coordinates
     LandClipScope lcDraw(true);

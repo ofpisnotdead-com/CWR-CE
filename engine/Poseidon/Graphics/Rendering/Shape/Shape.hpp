@@ -728,6 +728,8 @@ class LODShape: public RefCountWithLinks
 
 	// shape is animated - any cache may need to refreshed when drawing
 	bool _allowAnimation;
+	// loaded through ShapeBank and waiting for OptimizeRendering
+	bool _renderingPending = false;
 
 	// often needed propetry values
 	RStringB _propertyClass; // value of property "class"
@@ -907,6 +909,9 @@ class LODShape: public RefCountWithLinks
 	bool IsLandClipOnlyAnim() const;
 
 	void OptimizeRendering();
+	bool IsRenderingPending() const {return _renderingPending;}
+	void MarkRenderingPending() {_renderingPending = true;}
+	void ReleaseVBuffers();
 	void CalculateBoundingSphere();
 	void CalculateBoundingSphereRadius();
 	void CalculateMinMax( bool recalcLevels=false );
