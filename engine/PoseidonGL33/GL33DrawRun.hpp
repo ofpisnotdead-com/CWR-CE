@@ -11,8 +11,8 @@ namespace Poseidon
 
 // Queue flushes recorded in draw order while a run of alpha decals is open,
 // with all their indices in one array for a single upload. Neighbouring
-// flushes that share texture, special flags and pass become one draw; nothing
-// is reordered.
+// flushes that share texture, array texture, special flags and pass become one
+// draw; nothing is reordered.
 template <typename Texture>
 class GL33DrawRun
 {
@@ -20,6 +20,7 @@ class GL33DrawRun
     struct Draw
     {
         Texture* texture;
+        unsigned int arrayTexture;
         int level;
         int special;
         PassId passId;
@@ -29,7 +30,8 @@ class GL33DrawRun
 
     bool Fits(int indexCount, int capacity) const { return static_cast<int>(_indices.size()) + indexCount <= capacity; }
 
-    void Add(Texture* texture, int level, int special, PassId passId, const std::uint16_t* indices, int indexCount)
+    void Add(Texture* texture, unsigned int arrayTexture, int level, int special, PassId passId,
+             const std::uint16_t* indices, int indexCount)
     {
         if (indexCount <= 0)
             return;
@@ -38,14 +40,15 @@ class GL33DrawRun
         if (!_draws.empty())
         {
             Draw& last = _draws.back();
-            if (last.texture == texture && last.special == special && last.passId == passId)
+            if (last.texture == texture && last.arrayTexture == arrayTexture && last.special == special &&
+                last.passId == passId)
             {
                 last.level = std::min(last.level, level);
                 last.indexCount += indexCount;
                 return;
             }
         }
-        _draws.push_back({texture, level, special, passId, first, indexCount});
+        _draws.push_back({texture, arrayTexture, level, special, passId, first, indexCount});
     }
 
     bool Empty() const { return _draws.empty(); }

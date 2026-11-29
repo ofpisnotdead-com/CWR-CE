@@ -1022,10 +1022,8 @@ void EngineGL33::InitPixelShaders()
         const char* name;
     };
     PSCompileInfo psInfos[] = {
-        {PSTerrain, "psTerrain"},
-        {PSNormal, "psNormal"}, {PSDetail, "psDetail"},
-        {PSGrass, "psGrass"},   {PSWater, "psWater"},
-        {PSFlat, "psFlat"},     {PSShadow, "psShadow"},
+        {PSTerrain, "psTerrain"}, {PSNormal, "psNormal"}, {PSDetail, "psDetail"}, {PSGrass, "psGrass"},
+        {PSWater, "psWater"},     {PSFlat, "psFlat"},     {PSShadow, "psShadow"}, {PSDecalArray, "psDecalArray"},
     };
 
     // Try the binary cache first.  Only compile FS objects on miss — we
@@ -1112,6 +1110,8 @@ void EngineGL33::InitPixelShaders()
                         continue;
                     // VSWaterInst reuses PSDetail
                     if (v == VSWaterInst && i != PSDetail)
+                        continue;
+                    if (i == PSDecalArray && v != VSScreen)
                         continue;
 
                     const uint32_t key = (static_cast<uint32_t>(v) << 24) | (static_cast<uint32_t>(s) << 16) |

@@ -18,6 +18,7 @@ class TextBankGL33;
 #define PROFILE_DX_SCOPE(name)
 
 #include <cstddef>
+#include <string>
 #include <unordered_map>
 #include <vector>
 #include <Poseidon/Foundation/Containers/Array.hpp>
@@ -72,10 +73,11 @@ enum PixelShaderID
     PSFlat = 4,
     PSShadow = 5, // unlit cutout: constant black + alpha
     PSTerrain = 6,
-    NPixelShaders, // 7
+    PSDecalArray = 7, // PSNormal sampling an animation stack; VSScreen only
+    NPixelShaders,    // 8
     PSNone = NPixelShaders
 };
-static_assert(NPixelShaders == 7, "pixel shader set changed");
+static_assert(NPixelShaders == 8, "pixel shader set changed");
 
 struct alignas(16) PSConstants
 {
@@ -171,6 +173,7 @@ struct TriQueue
     StaticArray<WORD> _triangleQueue;
 
     TextureGL33* _texture;
+    unsigned int _arrayTexture = 0;
     int _level;
     int _special;
     Poseidon::PassId _passId = Poseidon::PassId::Opaque;
@@ -199,7 +202,7 @@ struct QueueGL33
     bool _firstIndex;
 
     QueueGL33();
-    int Allocate(TextureGL33* tex, int level, int spec, int minI, int maxI, int tip);
+    int Allocate(TextureGL33* tex, unsigned int arrayTex, int level, int spec, int minI, int maxI, int tip);
     void Free(int i);
 };
 
@@ -538,6 +541,20 @@ class EngineGL33 : public Engine
     bool _decalRun = false;
     Poseidon::GL33DrawRun<TextureGL33> _decalDraws;
 
+    // Animated decal textures stacked into one texture array per animation,
+    // keyed by the first frame's name; texture 0 marks an animation that
+    // does not stack.
+    std::unordered_map<std::string, unsigned int> _decalArrays;
+    struct DecalLayerGL33
+    {
+        unsigned int texture = 0;
+        TextureGL33* key = nullptr;
+        int layer = 0;
+    };
+    DecalLayerGL33 FindDecalLayer(TextureGL33* frame);
+    unsigned int BuildDecalArray(TextureGL33* frame);
+    void ReleaseDecalArrays();
+
     float _gamma;
 
     bool _frameOpen;
@@ -808,7 +825,7 @@ class EngineGL33 : public Engine
     int UploadQueueIndices(QueueGL33& queue, const WORD* indices, int n);
     void SubmitDecalRun();
 
-    int AllocateQueue(QueueGL33& queue, TextureGL33* tex, int level, int spec);
+    int AllocateQueue(QueueGL33& queue, TextureGL33* tex, int level, int spec, unsigned int arrayTex = 0);
     void FreeQueue(QueueGL33& queue, int index);
     void FreeAllQueues(QueueGL33& queue);
     void FlushAndFreeAllQueues(QueueGL33& queue, bool nonEmptyOnly = false);
@@ -872,7 +889,7 @@ class EngineGL33 : public Engine
     uint32_t _instLightIdx[256 * 4] = {};
     // Light -> index into the LocalLights buffer, rebuilt each UploadLocalLights.
     std::unordered_map<const Poseidon::Light*, int> _localLightIndices;
-    void QueuePrepareTriangle(const Poseidon::MipInfo& absMip, int specFlags);
+    void QueuePrepareTriangle(const Poseidon::MipInfo& absMip, int specFlags, unsigned int arrayTex = 0);
 
     void PrepareTriangle(const Poseidon::MipInfo& absMip, int specFlags) override;
     void PrepareTriangleTL(const Poseidon::MipInfo& mip, const Poseidon::render::LegacySpec& spec) override;
