@@ -466,6 +466,29 @@ void main() {
 }
 )";
 
+// PSDecalArray - PSNormal for screen-space decals whose animation frames are
+// layers of one array; the layer rides in vUV1.x
+static const char s_psDecalArrayGLSL[] = R"(#version 330 core
+//#include <ps_constants>
+
+uniform sampler2DArray tex0;
+
+//#include <ps_varyings_lit>
+//#include <fn_cascade_shadow>
+//#include <fn_alpha_test>
+//#include <fn_night_fog_out>
+
+void main() {
+    vec4 r0 = vColor * texture(tex0, vec3(vUV0, vUV1.x));
+    r0 *= constColor;
+    r0.rgb += vSpecColor.rgb;
+
+    r0.rgb = cascadeShadow(r0.rgb);
+    r0.a = alphaTest(r0.a);
+    fragColor = finalizeNightFog(r0);
+}
+)";
+
 // PSDetail - detail texturing (two texture samples, detail blend)
 static const char s_psDetailGLSL[] = R"(#version 330 core
 //#include <ps_constants>
@@ -951,6 +974,7 @@ const std::vector<ShaderModule>& AllShaders()
         {"psWater", ShaderStage::Fragment, s_psWaterGLSL},
         {"psShadow", ShaderStage::Fragment, s_psShadowGLSL},
         {"psFlat", ShaderStage::Fragment, s_psFlatGLSL},
+        {"psDecalArray", ShaderStage::Fragment, s_psDecalArrayGLSL},
         {"vsGamma", ShaderStage::Vertex, s_vsGammaGLSL},
         {"psGamma", ShaderStage::Fragment, s_psGammaGLSL},
     };

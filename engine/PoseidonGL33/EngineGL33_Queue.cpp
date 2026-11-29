@@ -79,7 +79,8 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
         {
             if (!_decalDraws.Fits(n, IndexBufferLength))
                 SubmitDecalRun();
-            _decalDraws.Add(triq._texture, triq._level, triq._special, triq._passId, triq._triangleQueue.Data(), n);
+            _decalDraws.Add(triq._texture, triq._arrayTexture, triq._level, triq._special, triq._passId,
+                            triq._triangleQueue.Data(), n);
             triq._triangleQueue.Clear();
             return;
         }
@@ -192,12 +193,21 @@ void EngineGL33::SubmitDecalRun()
     {
         ApplyPassState(draw.texture, draw.level, Poseidon::render::SplitLegacy(draw.special), draw.passId,
                        PipelineVertexInput::Screen);
+        const bool stacked = draw.arrayTexture != 0 && _pixelShaderSel == PSNormal;
+        if (stacked)
+        {
+            GL33Bind::ActiveUnit(0);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, draw.arrayTexture);
+            SelectPixelShader(PSDecalArray);
+        }
         GL33Bind::Vao(_vaoScreen);
         FlushVSConstants();
         FlushPSConstants();
         glDrawElements(GL_TRIANGLES, draw.indexCount, GL_UNSIGNED_SHORT,
                        (void*)(intptr_t)((base + draw.firstIndex) * sizeof(WORD)));
         ++Poseidon::gPerfDrawCalls;
+        if (stacked)
+            SelectPixelShader(PSNormal);
 
         DrawItem item = {};
         item.isTLDraw = false;
@@ -215,7 +225,7 @@ void EngineGL33::FlushAndFreeQueue(QueueGL33& queue, int index)
     FreeQueue(queue, index);
 }
 
-int EngineGL33::AllocateQueue(QueueGL33& queue, TextureGL33* tex, int level, int spec)
+int EngineGL33::AllocateQueue(QueueGL33& queue, TextureGL33* tex, int level, int spec, unsigned int arrayTex)
 {
     bool alpha = (tex != nullptr && tex->IsAlpha()) || !_enableReorder;
     int minI = 0;
@@ -227,7 +237,7 @@ int EngineGL33::AllocateQueue(QueueGL33& queue, TextureGL33* tex, int level, int
         FlushAllQueues(queue, MaxTriQueues - 1);
     }
 
-    int index = queue.Allocate(tex, level, spec, minI, maxI, queue._actTri);
+    int index = queue.Allocate(tex, arrayTex, level, spec, minI, maxI, queue._actTri);
     if (index >= 0)
     {
         PoseidonAssert(queue._triUsed[index]);
@@ -247,7 +257,7 @@ int EngineGL33::AllocateQueue(QueueGL33& queue, TextureGL33* tex, int level, int
     if (index < 0)
         index = 0;
     FlushAndFreeQueue(queue, index);
-    index = queue.Allocate(tex, level, spec, minI, maxI, index);
+    index = queue.Allocate(tex, arrayTex, level, spec, minI, maxI, index);
     PoseidonAssert(index >= 0);
     PoseidonAssert(queue._triUsed[index]);
     return index;
@@ -335,11 +345,11 @@ void EngineGL33::ApplyPassState(TextureGL33* tex, int level, const Poseidon::ren
     }
 }
 
-void EngineGL33::QueuePrepareTriangle(const MipInfo& absMip, int specFlags)
+void EngineGL33::QueuePrepareTriangle(const MipInfo& absMip, int specFlags, unsigned int arrayTex)
 {
     TextureGL33* tex = reinterpret_cast<TextureGL33*>(absMip._texture);
     int level = absMip._level;
-    _queueNo._actTri = AllocateQueue(_queueNo, tex, level, specFlags);
+    _queueNo._actTri = AllocateQueue(_queueNo, tex, level, specFlags, arrayTex);
     PoseidonAssert(_queueNo._triUsed[_queueNo._actTri]);
 }
 

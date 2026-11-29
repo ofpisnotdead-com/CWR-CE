@@ -456,6 +456,7 @@ void EngineGL33::PreReset(bool hard)
     if (hard)
     {
         _textBank->ReleaseAllTextures();
+        ReleaseDecalArrays();
         DeinitPixelShaders();
         DeinitVertexShaders();
     }
@@ -516,6 +517,7 @@ void EngineGL33::ResetForRemount()
     // ResetHard tears them down and leaves the VS material-constant binding null
     // for the first post-reload draw (UploadVSMaterialConstants then faults).
     FreeAllQueues(_queueNo);
+    ReleaseDecalArrays();
     if (_textBank)
     {
         _textBank->ReleaseAllTextures();
@@ -1074,6 +1076,7 @@ void EngineGL33::ShutdownGL()
 {
     LOG_INFO(Graphics, "GL33: ShutdownGL");
     _fonts.Clear();
+    ReleaseDecalArrays();
     if (_textBank)
     {
         delete _textBank;
