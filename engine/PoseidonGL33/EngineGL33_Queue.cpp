@@ -316,12 +316,8 @@ void EngineGL33::DoSwitchRenderMode(RenderMode mode)
 void EngineGL33::D3DPreparePoint() {}
 void EngineGL33::D3DPrepare3DLine() {}
 
-void EngineGL33::ApplyPassState(TextureGL33* tex, int level, const Poseidon::render::LegacySpec& spec, PassId passId,
-                                PipelineVertexInput vertexInput)
+Poseidon::render::BuildContext EngineGL33::PassContext(PipelineVertexInput vertexInput) const
 {
-    // State derivation lives in BuildRenderPassDescriptor; ApplyPassState
-    // just assembles the BuildContext, calls the translation, and binds the
-    // result.  The descriptor is the single seam that decodes spec bits.
     Poseidon::render::BuildContext ctx;
     ctx.isIn3DPass = vertexInput == PipelineVertexInput::Mesh
                    ? true
@@ -329,8 +325,17 @@ void EngineGL33::ApplyPassState(TextureGL33* tex, int level, const Poseidon::ren
     ctx.isMultitexturing = IsMultitexturing();
     ctx.shadowAlphaRef = static_cast<std::uint8_t>((_shadowFactor * 7) >> 4);
     ctx.passKindHint = GetPassKindHint();
+    return ctx;
+}
 
-    const Poseidon::render::RenderPassDescriptor d = Poseidon::render::BuildRenderPassDescriptor(spec, ctx);
+void EngineGL33::ApplyPassState(TextureGL33* tex, int level, const Poseidon::render::LegacySpec& spec, PassId passId,
+                                PipelineVertexInput vertexInput)
+{
+    // State derivation lives in BuildRenderPassDescriptor; ApplyPassState
+    // just assembles the BuildContext, calls the translation, and binds the
+    // result.  The descriptor is the single seam that decodes spec bits.
+    const Poseidon::render::RenderPassDescriptor d =
+        Poseidon::render::BuildRenderPassDescriptor(spec, PassContext(vertexInput));
     const PipelineVertexInput previousVertexInput = _pipelineVertexInput;
     _pipelineVertexInput = vertexInput;
     ApplyPipeline(d);

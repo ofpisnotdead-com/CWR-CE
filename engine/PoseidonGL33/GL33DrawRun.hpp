@@ -11,8 +11,8 @@ namespace Poseidon
 
 // Queue flushes recorded in draw order while a run of alpha decals is open,
 // with all their indices in one array for a single upload. Neighbouring
-// flushes that share texture, array texture, special flags and pass become one
-// draw; nothing is reordered.
+// flushes that share special flags, pass and either their array texture or,
+// without one, their texture become one draw; nothing is reordered.
 template <typename Texture>
 class GL33DrawRun
 {
@@ -40,8 +40,9 @@ class GL33DrawRun
         if (!_draws.empty())
         {
             Draw& last = _draws.back();
-            if (last.texture == texture && last.arrayTexture == arrayTexture && last.special == special &&
-                last.passId == passId)
+            const bool sameTexture =
+                arrayTexture ? last.arrayTexture == arrayTexture : !last.arrayTexture && last.texture == texture;
+            if (sameTexture && last.special == special && last.passId == passId)
             {
                 last.level = std::min(last.level, level);
                 last.indexCount += indexCount;

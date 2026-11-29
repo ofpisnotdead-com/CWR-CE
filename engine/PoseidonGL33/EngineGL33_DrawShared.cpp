@@ -1,5 +1,4 @@
 #include <PoseidonGL33/EngineGL33.hpp>
-#include <PoseidonGL33/TextureGL33.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/Graphics/Rendering/Primitives/Poly.hpp>
 
@@ -100,8 +99,6 @@ void EngineGL33::DrawDecal(Vector3Par screen, float rhw, float sizeX, float size
         v[0].color = PackedColor(color | 0xff000000);
     }
 
-    const DecalLayerGL33 stack = _decalRun ? FindDecalLayer(static_cast<TextureGL33*>(mip._texture)) : DecalLayerGL33{};
-
     int i;
     for (i = 0; i < 4; i++)
     {
@@ -109,19 +106,15 @@ void EngineGL33::DrawDecal(Vector3Par screen, float rhw, float sizeX, float size
         v[i].pos[2] = z;
         v[i].color = v[0].color;
         v[i].specular = v[0].specular;
-        v[i].t1.u = static_cast<float>(stack.layer);
-        v[i].t1.v = 0;
     }
+    const unsigned int arrayTex = StampDecalLayer(v, 4, mip, specFlags);
 
     SwitchRenderMode(RMTris);
     BeginScreenPass();
 
     AddVertices(v, 4);
 
-    if (stack.texture)
-        QueuePrepareTriangle(MipInfo(stack.key, mip._level), specFlags, stack.texture);
-    else
-        QueuePrepareTriangle(mip, specFlags);
+    QueuePrepareTriangle(mip, specFlags, arrayTex);
     static const VertexIndex indices[4] = {0, 1, 2, 3};
     QueueFan(indices, 4);
 }

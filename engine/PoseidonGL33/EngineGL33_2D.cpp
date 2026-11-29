@@ -99,12 +99,14 @@ void EngineGL33::Draw2D(const Draw2DPars& pars, const Rect2DAbs& rect, const Rec
     pos[2].t0.u = uBR, pos[2].t0.v = vBR;
     pos[3].t0.u = uBL, pos[3].t0.v = vBL;
 
+    const unsigned int arrayTex = StampDecalLayer(pos, 4, pars.mip, pars.spec);
+
     SwitchRenderMode(RM2DTris);
     BeginScreenPass();
 
     AddVertices(pos, 4); // note: may flush all queues
 
-    QueuePrepareTriangle(pars.mip, pars.spec);
+    QueuePrepareTriangle(pars.mip, pars.spec, arrayTex);
 
     Queue2DPoly(pos, 4);
 }
@@ -272,10 +274,11 @@ void EngineGL33::DrawPoly(const MipInfo& mip, const Vertex2DPixel* vertices, int
         v->t0.v = vs.v;
     }
 
+    const unsigned int arrayTex = StampDecalLayer(gv, n, mip, specFlags);
     SwitchRenderMode(RM2DTris);
     BeginScreenPass();
     AddVertices(gv, n); // note: may flush all queues
-    QueuePrepareTriangle(mip, specFlags);
+    QueuePrepareTriangle(mip, specFlags, arrayTex);
     Queue2DPoly(gv, n);
 }
 
@@ -382,10 +385,11 @@ void EngineGL33::DrawPoly(const MipInfo& mip, const Vertex2DAbs* vertices, int n
         v->t0.v = vs.v;
     }
 
+    const unsigned int arrayTex = StampDecalLayer(gv, n, mip, specFlags);
     SwitchRenderMode(RM2DTris);
     BeginScreenPass();
     AddVertices(gv, n); // note: may flush all queues
-    QueuePrepareTriangle(mip, specFlags);
+    QueuePrepareTriangle(mip, specFlags, arrayTex);
     Queue2DPoly(gv, n);
 }
 

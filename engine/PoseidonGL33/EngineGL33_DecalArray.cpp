@@ -9,10 +9,61 @@
 
 using namespace Poseidon;
 
-EngineGL33::DecalLayerGL33 EngineGL33::FindDecalLayer(TextureGL33* frame)
+namespace
+{
+int MaxArrayLayers()
+{
+    static int maxLayers = 0;
+    if (!maxLayers)
+    {
+        GLint v = 0;
+        glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &v);
+        maxLayers = v > 0 ? v : 256;
+    }
+    return maxLayers;
+}
+} // namespace
+
+bool EngineGL33::ReadFrameShape(TextureGL33* tex, DecalFrameShape& shape)
+{
+    if (!tex)
+        return false;
+    tex->LoadHeaders();
+    if (!tex->_src || tex->_nMipmaps <= 0)
+        return false;
+    shape.width = tex->_mipmaps[0]._w;
+    shape.height = tex->_mipmaps[0]._h;
+    shape.levels = tex->_nMipmaps;
+    shape.format = UploadFormatForTextureGL33(tex->_mipmaps[0].DstFormat(), false);
+    shape.interpolated = tex->_interpolate != nullptr;
+    return true;
+}
+
+bool EngineGL33::IsNormalScreenShader(int specFlags)
+{
+    const render::RenderPassDescriptor d =
+        render::BuildRenderPassDescriptor(render::SplitLegacy(specFlags), PassContext(PipelineVertexInput::Screen));
+    return d.shader == render::ShaderFamily::Normal;
+}
+
+EngineGL33::DecalLayerGL33 EngineGL33::FindDecalLayer(TextureGL33* frame, int specFlags)
 {
     DecalLayerGL33 found;
-    if (!frame || !frame->IsAnimated())
+    if (!frame)
+        return found;
+
+    auto stacked = _stackedTextures.find(frame);
+    if (stacked != _stackedTextures.end() && stacked->second.name == frame->Name())
+    {
+        if (IsNormalScreenShader(specFlags))
+        {
+            found.texture = stacked->second.texture;
+            found.layer = stacked->second.layer;
+        }
+        return found;
+    }
+
+    if (!frame->IsAnimated())
         return found;
     const int count = frame->AnimationLength();
     TextureGL33* first = static_cast<TextureGL33*>(frame->GetAnimation(0));
@@ -23,7 +74,7 @@ EngineGL33::DecalLayerGL33 EngineGL33::FindDecalLayer(TextureGL33* frame)
     auto it = _decalArrays.find(key);
     if (it == _decalArrays.end())
         it = _decalArrays.emplace(key, BuildDecalArray(frame)).first;
-    if (!it->second)
+    if (!it->second || !IsNormalScreenShader(specFlags))
         return found;
 
     for (int i = 0; i < count; i++)
@@ -31,7 +82,6 @@ EngineGL33::DecalLayerGL33 EngineGL33::FindDecalLayer(TextureGL33* frame)
         if (frame->GetAnimation(i) == frame)
         {
             found.texture = it->second;
-            found.key = first;
             found.layer = i;
             break;
         }
@@ -39,39 +89,74 @@ EngineGL33::DecalLayerGL33 EngineGL33::FindDecalLayer(TextureGL33* frame)
     return found;
 }
 
+unsigned int EngineGL33::StampDecalLayer(TLVertex* vertices, int count, const MipInfo& mip, int specFlags)
+{
+    const DecalLayerGL33 stack =
+        _decalRun ? FindDecalLayer(static_cast<TextureGL33*>(mip._texture), specFlags) : DecalLayerGL33{};
+    for (int i = 0; i < count; i++)
+    {
+        vertices[i].t1.u = static_cast<float>(stack.layer);
+        vertices[i].t1.v = 0;
+    }
+    return stack.texture;
+}
+
 unsigned int EngineGL33::BuildDecalArray(TextureGL33* frame)
 {
-    static int maxLayers = 0;
-    if (!maxLayers)
-    {
-        GLint v = 0;
-        glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &v);
-        maxLayers = v > 0 ? v : 256;
-    }
-
     const int count = frame->AnimationLength();
     std::vector<TextureGL33*> frames(count);
     std::vector<DecalFrameShape> shapes(count);
     for (int i = 0; i < count; i++)
     {
-        TextureGL33* tex = static_cast<TextureGL33*>(frame->GetAnimation(i));
-        if (!tex)
+        frames[i] = static_cast<TextureGL33*>(frame->GetAnimation(i));
+        if (!ReadFrameShape(frames[i], shapes[i]))
             return 0;
-        tex->LoadHeaders();
-        if (!tex->_src || tex->_nMipmaps <= 0)
-            return 0;
-        frames[i] = tex;
-        shapes[i].width = tex->_mipmaps[0]._w;
-        shapes[i].height = tex->_mipmaps[0]._h;
-        shapes[i].levels = tex->_nMipmaps;
-        shapes[i].format = UploadFormatForTextureGL33(tex->_mipmaps[0].DstFormat(), false);
-        shapes[i].interpolated = tex->_interpolate != nullptr;
     }
-    if (!CanStackDecalFrames(shapes.data(), count, maxLayers))
+    if (!CanStackDecalFrames(shapes.data(), count, MaxArrayLayers()))
         return 0;
+    return BuildTextureArray(frames);
+}
 
-    const PacFormat format = static_cast<PacFormat>(shapes[0].format);
-    const int width = shapes[0].width, height = shapes[0].height, levels = shapes[0].levels;
+void EngineGL33::RegisterTextureStack(Texture* const* textures, int count)
+{
+    std::vector<TextureGL33*> candidates;
+    std::vector<DecalFrameShape> shapes;
+    for (int i = 0; i < count; i++)
+    {
+        TextureGL33* tex = static_cast<TextureGL33*>(textures[i]);
+        if (!tex)
+            continue;
+        auto known = _stackedTextures.find(tex);
+        if (known != _stackedTextures.end() && known->second.name == tex->Name())
+            continue;
+        DecalFrameShape shape;
+        if (!ReadFrameShape(tex, shape))
+            continue;
+        candidates.push_back(tex);
+        shapes.push_back(shape);
+    }
+
+    for (const auto& group : GroupStackableTextures(shapes, MaxArrayLayers()))
+    {
+        std::vector<TextureGL33*> layers;
+        for (int index : group)
+            layers.push_back(candidates[static_cast<size_t>(index)]);
+        const unsigned int array = BuildTextureArray(layers);
+        if (!array)
+            continue;
+        _stackArrays.push_back(array);
+        for (size_t layer = 0; layer < layers.size(); layer++)
+            _stackedTextures[layers[layer]] = {layers[layer]->Name(), array, static_cast<int>(layer)};
+    }
+}
+
+unsigned int EngineGL33::BuildTextureArray(const std::vector<TextureGL33*>& layers)
+{
+    DecalFrameShape shape;
+    if (layers.empty() || !ReadFrameShape(layers[0], shape))
+        return 0;
+    const int count = static_cast<int>(layers.size());
+    const PacFormat format = static_cast<PacFormat>(shape.format);
     TextureDescGL33 desc;
     InitGLPixelFormat(desc, format, true);
 
@@ -82,9 +167,9 @@ unsigned int EngineGL33::BuildDecalArray(TextureGL33* frame)
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
-    for (int level = 0; level < levels; level++)
+    for (int level = 0; level < shape.levels; level++)
     {
-        const int lw = width >> level, lh = height >> level;
+        const int lw = shape.width >> level, lh = shape.height >> level;
         const auto lay = render::mipmap::ComputeLayout(format, lw, lh);
         if (desc.compressed)
             glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY, level, desc.internalFormat, lw, lh, count, 0,
@@ -97,8 +182,8 @@ unsigned int EngineGL33::BuildDecalArray(TextureGL33* frame)
     std::vector<char> buf;
     for (int layer = 0; layer < count; layer++)
     {
-        TextureGL33* tex = frames[layer];
-        for (int level = 0; level < levels; level++)
+        TextureGL33* tex = layers[layer];
+        for (int level = 0; level < shape.levels; level++)
         {
             PacLevelMem mip = tex->_mipmaps[level];
             if (mip.DstFormat() != format)
@@ -117,7 +202,7 @@ unsigned int EngineGL33::BuildDecalArray(TextureGL33* frame)
     }
 
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, levels - 1);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, shape.levels - 1);
     if (format == PacAI88)
     {
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_SWIZZLE_R, GL_RED);
@@ -137,4 +222,8 @@ void EngineGL33::ReleaseDecalArrays()
             glDeleteTextures(1, &entry.second);
     }
     _decalArrays.clear();
+    for (unsigned int array : _stackArrays)
+        glDeleteTextures(1, &array);
+    _stackArrays.clear();
+    _stackedTextures.clear();
 }
