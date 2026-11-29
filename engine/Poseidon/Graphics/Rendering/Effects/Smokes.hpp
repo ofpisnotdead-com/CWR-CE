@@ -130,6 +130,7 @@ class Cloudlet: public Smoke
 	
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 	void Draw( int level, ClipFlags clipFlags, const FrameBase &frame  ) override;
+	bool DrawsAsDecal() const override {return true;}
 	#if ALPHA_SPLIT
 	void DrawAlpha( int level, ClipFlags clipFlags );
 	#endif
@@ -825,6 +826,7 @@ public:
   void Animate(int level) override;
   void Deanimate(int level) override;
   void Draw(int level, ClipFlags clipFlags, const FrameBase &frame) override;
+  bool DrawsAsDecal() const override {return _Type == PT_Billboard;}
 
 	USE_FAST_ALLOCATOR
 };

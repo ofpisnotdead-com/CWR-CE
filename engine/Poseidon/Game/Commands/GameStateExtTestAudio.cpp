@@ -175,6 +175,8 @@ GameValue TriSetVsync(const GameState*, GameValuePar);
 GameValue TriTextInputActive(const GameState*);
 GameValue TriPerfDumpShapes(const GameState*, GameValuePar);
 GameValue TriPerfReset(const GameState*, GameValuePar);
+GameValue TriPerfDrawCalls(const GameState*);
+GameValue TriPerfStreamUploads(const GameState*);
 GameValue TriShadowSetDarkness(const GameState*, GameValuePar);
 GameValue TriShadowSetBias(const GameState*, GameValuePar);
 GameValue TriShadowSetCascades(const GameState*, GameValuePar);
@@ -3178,6 +3180,8 @@ INIT_MODULE(GameStateExtTest, 3)
     GGameState.NewFunction(GameFunction(GameString, "triSetVsync", TriSetVsync, GameScalar));
     GGameState.NewFunction(GameFunction(GameString, "triPerfDumpShapes", TriPerfDumpShapes, GameScalar));
     GGameState.NewFunction(GameFunction(GameString, "triPerfReset", TriPerfReset, GameScalar));
+    GGameState.NewNularOp(GameNular(GameScalar, "triPerfDrawCalls", TriPerfDrawCalls));
+    GGameState.NewNularOp(GameNular(GameScalar, "triPerfStreamUploads", TriPerfStreamUploads));
     GGameState.NewFunction(GameFunction(GameString, "triShadowSetDarkness", TriShadowSetDarkness, GameScalar));
     GGameState.NewFunction(GameFunction(GameString, "triShadowSetBias", TriShadowSetBias, GameScalar));
     GGameState.NewFunction(GameFunction(GameString, "triShadowSetCascades", TriShadowSetCascades, GameScalar));

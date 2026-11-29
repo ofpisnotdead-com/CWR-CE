@@ -1,0 +1,5 @@
+binary = "PoseidonGame"
+mission = "tests/integration/missions/smoke_decal_uploads.Demo"
+timeout = 120
+assert_timeout = 30
+extra_args = ["--width", "320", "--height", "240"]

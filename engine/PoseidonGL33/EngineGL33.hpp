@@ -25,6 +25,7 @@ class TextBankGL33;
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Core/TLVertex.hpp>
 #include <Poseidon/Graphics/Rendering/RenderPassDescriptor.hpp>
+#include <PoseidonGL33/GL33DrawRun.hpp>
 #include <PoseidonGL33/SDLEventWindow.hpp>
 
 enum PixelShaderSpecular
@@ -532,6 +533,11 @@ class EngineGL33 : public Engine
     std::vector<TLVertex> _vboMirror;
     int _vboUploadedVerts = 0;
 
+    // While a decal run is open FlushQueue records into _decalDraws, and
+    // SubmitDecalRun uploads and draws the recorded batches in order.
+    bool _decalRun = false;
+    Poseidon::GL33DrawRun<TextureGL33> _decalDraws;
+
     float _gamma;
 
     bool _frameOpen;
@@ -708,6 +714,8 @@ class EngineGL33 : public Engine
 
     void EnableReorderQueues(bool enableReorder) override;
     void FlushQueues() override;
+    void BeginDecalRun() override;
+    void EndDecalRun() override;
 
     void BeginShadowPass() override;
     void EndShadowPass() override;
@@ -797,6 +805,8 @@ class EngineGL33 : public Engine
 
     void FlushQueue(QueueGL33& queue, int index);
     void FlushAndFreeQueue(QueueGL33& queue, int index);
+    int UploadQueueIndices(QueueGL33& queue, const WORD* indices, int n);
+    void SubmitDecalRun();
 
     int AllocateQueue(QueueGL33& queue, TextureGL33* tex, int level, int spec);
     void FreeQueue(QueueGL33& queue, int index);

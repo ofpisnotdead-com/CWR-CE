@@ -32,6 +32,8 @@ namespace Poseidon
 // Per-frame draw-call counter — incremented at the GL emission seams,
 // consumed + reset by World::Simulate's FrameProfiler EndFrame.
 extern int gPerfDrawCalls;
+// Streamed queue-buffer uploads, counted and reset alongside gPerfDrawCalls.
+extern int gPerfStreamUploads;
 namespace render
 {
 namespace frame
@@ -505,6 +507,11 @@ class Engine : public IGraphicsEngine
 
     virtual void EnableReorderQueues(bool enableReorded) {}
     virtual void FlushQueues() {}
+
+    // The scene brackets a back-to-front run of DrawDecal calls with nothing
+    // else drawn in between, so a backend can stream the whole run at once.
+    virtual void BeginDecalRun() {}
+    virtual void EndDecalRun() {}
 
     // Shadow pipeline.  Wraps the per-caster shadow draw loop in scene.cpp:
     //   BeginShadowPass()   — color writes off, stencil REPLACE 0xFF

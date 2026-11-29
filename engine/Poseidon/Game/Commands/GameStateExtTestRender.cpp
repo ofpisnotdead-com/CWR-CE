@@ -429,7 +429,8 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
         off +=
             snprintf(buf + off, sizeof(buf) - off, " %s=%.2f/%.2f", Dev::FrameProfiler::PhaseName(p), s.avgMs, s.p95Ms);
     }
-    off += snprintf(buf + off, sizeof(buf) - off, " calls=%.0f frames=%d", perf.AvgDrawCalls(), perf.FrameCount());
+    off += snprintf(buf + off, sizeof(buf) - off, " calls=%.0f uploads=%.0f frames=%d", perf.AvgDrawCalls(),
+                    perf.AvgStreamUploads(), perf.FrameCount());
     for (int p = Dev::FrameProfiler::PhaseDrawFirst; p <= Dev::FrameProfiler::PhaseDrawLast; p++)
     {
         const auto s = perf.Stats(static_cast<Dev::FrameProfiler::Phase>(p));
@@ -438,6 +439,21 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
     }
     LOG_INFO(Core, "[tri] triPerfStats {}", buf);
     return GameValue(buf);
+}
+
+/// triPerfDrawCalls / triPerfStreamUploads - average draw calls and streamed
+/// queue-buffer uploads per frame in the profiler window, or -1 before any
+/// frame was recorded.
+GameValue TriPerfDrawCalls(const GameState* /*state*/)
+{
+    const Dev::FrameProfiler& perf = Dev::GFrameProfiler();
+    return GameValue(perf.FrameCount() == 0 ? -1.0f : perf.AvgDrawCalls());
+}
+
+GameValue TriPerfStreamUploads(const GameState* /*state*/)
+{
+    const Dev::FrameProfiler& perf = Dev::GFrameProfiler();
+    return GameValue(perf.FrameCount() == 0 ? -1.0f : perf.AvgStreamUploads());
 }
 
 /// triPerfReset — clear the frame-profiler ring (start a fresh measurement window).

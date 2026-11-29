@@ -87,7 +87,8 @@ using Poseidon::Foundation::IsOutOfMemory;
 namespace Poseidon
 {
 extern int gPerfDrawCalls;
-}
+extern int gPerfStreamUploads;
+} // namespace Poseidon
 
 // Time acceleration limits (PageUp/PageDown in-game)
 constexpr double kTimeAccMin = 1.0;
@@ -1737,8 +1738,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
     }
 
     perf.Mark(Dev::FrameProfiler::PhaseSwap);
-    perf.EndFrame(Poseidon::gPerfDrawCalls);
+    perf.EndFrame(Poseidon::gPerfDrawCalls, Poseidon::gPerfStreamUploads);
     Poseidon::gPerfDrawCalls = 0;
+    Poseidon::gPerfStreamUploads = 0;
 
 #if _ENABLE_CHEATS
     static bool disableVis = false;
