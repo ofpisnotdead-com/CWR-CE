@@ -25,7 +25,9 @@ class TextBankGL33;
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Core/TLVertex.hpp>
+#include <Poseidon/Graphics/Rendering/BuildRenderPassDescriptor.hpp>
 #include <Poseidon/Graphics/Rendering/RenderPassDescriptor.hpp>
+#include <PoseidonGL33/GL33DecalArray.hpp>
 #include <PoseidonGL33/GL33DrawRun.hpp>
 #include <PoseidonGL33/SDLEventWindow.hpp>
 
@@ -179,6 +181,12 @@ struct TriQueue
     Poseidon::PassId _passId = Poseidon::PassId::Opaque;
     int _lastUsed;
 };
+
+// A queue drawing from a texture array takes any layer of that array.
+inline bool IsSameQueueTexture(const TriQueue& queue, const TextureGL33* tex, unsigned int arrayTex)
+{
+    return arrayTex ? queue._arrayTexture == arrayTex : !queue._arrayTexture && queue._texture == tex;
+}
 
 enum
 {
@@ -545,15 +553,31 @@ class EngineGL33 : public Engine
     // keyed by the first frame's name; texture 0 marks an animation that
     // does not stack.
     std::unordered_map<std::string, unsigned int> _decalArrays;
+    // Registered textures stacked by shape; the name guards against a freed
+    // texture whose address is reused.
+    struct StackedTextureGL33
+    {
+        std::string name;
+        unsigned int texture = 0;
+        int layer = 0;
+    };
+    std::unordered_map<const TextureGL33*, StackedTextureGL33> _stackedTextures;
+    std::vector<unsigned int> _stackArrays;
     struct DecalLayerGL33
     {
         unsigned int texture = 0;
-        TextureGL33* key = nullptr;
         int layer = 0;
     };
-    DecalLayerGL33 FindDecalLayer(TextureGL33* frame);
+    DecalLayerGL33 FindDecalLayer(TextureGL33* frame, int specFlags);
     unsigned int BuildDecalArray(TextureGL33* frame);
+    unsigned int BuildTextureArray(const std::vector<TextureGL33*>& layers);
+    static bool ReadFrameShape(TextureGL33* tex, Poseidon::DecalFrameShape& shape);
     void ReleaseDecalArrays();
+    void RegisterTextureStack(Poseidon::Texture* const* textures, int count) override;
+    bool IsNormalScreenShader(int specFlags);
+    // Inside a decal run, writes the texture's stack layer into t1.u and
+    // returns the stack's array texture, or 0 when the texture is not stacked.
+    unsigned int StampDecalLayer(TLVertex* vertices, int count, const Poseidon::MipInfo& mip, int specFlags);
 
     float _gamma;
 
@@ -838,6 +862,7 @@ class EngineGL33 : public Engine
     void D3DPreparePoint();
     void D3DPrepare3DLine();
 
+    Poseidon::render::BuildContext PassContext(PipelineVertexInput vertexInput) const;
     void ApplyPassState(TextureGL33* tex, int level, const Poseidon::render::LegacySpec& spec, Poseidon::PassId passId,
                         PipelineVertexInput vertexInput);
 

@@ -88,3 +88,22 @@ TEST_CASE("GL33 draw run merges decal frames that share an array texture", "[Gra
     CHECK(draws[1].arrayTexture == 0);
     CHECK(draws[1].firstIndex == 600);
 }
+
+TEST_CASE("GL33 draw run merges different textures that share an array texture", "[Graphics][GL33][DrawRun]")
+{
+    FakeTexture tree;
+    FakeTexture bush;
+    Poseidon::GL33DrawRun<FakeTexture> run;
+
+    run.Add(&tree, 7, 0, 0, Poseidon::PassId::Transparent, kQuad, 6);
+    run.Add(&bush, 7, 0, 0, Poseidon::PassId::Transparent, kQuad, 6);
+    run.Add(&bush, 0, 0, 0, Poseidon::PassId::Transparent, kQuad, 6);
+    run.Add(&bush, 0, 0, 0, Poseidon::PassId::Transparent, kQuad, 6);
+
+    const auto& draws = run.Draws();
+    REQUIRE(draws.size() == 2);
+    CHECK(draws[0].arrayTexture == 7);
+    CHECK(draws[0].indexCount == 12);
+    CHECK(draws[1].texture == &bush);
+    CHECK(draws[1].indexCount == 12);
+}

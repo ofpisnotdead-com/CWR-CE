@@ -60,3 +60,32 @@ TEST_CASE("Decal frame stacks respect the layer and texel limits", "[Graphics][G
     CHECK_FALSE(Poseidon::CanStackDecalFrames(frames.data(), 11, 256));
     CHECK(Poseidon::CanStackDecalFrames(frames.data(), 4, 256));
 }
+
+TEST_CASE("Registered textures group into stacks of equal shape", "[Graphics][GL33][DecalArray]")
+{
+    auto shapes = Frames(5);
+    shapes[1].width = shapes[1].height = 32;
+    shapes[3].width = shapes[3].height = 32;
+    shapes[4].format = 9;
+
+    const auto groups = Poseidon::GroupStackableTextures(shapes, 256);
+    REQUIRE(groups.size() == 2);
+    CHECK(groups[0] == std::vector<int>{0, 2});
+    CHECK(groups[1] == std::vector<int>{1, 3});
+}
+
+TEST_CASE("A texture without an equal partner stays out of every stack", "[Graphics][GL33][DecalArray]")
+{
+    auto shapes = Frames(3);
+    shapes[1].levels = 3;
+    shapes[2].levels = 2;
+    CHECK(Poseidon::GroupStackableTextures(shapes, 256).empty());
+}
+
+TEST_CASE("Texture stacks respect the layer limit", "[Graphics][GL33][DecalArray]")
+{
+    const auto groups = Poseidon::GroupStackableTextures(Frames(5), 2);
+    REQUIRE(groups.size() == 2);
+    CHECK(groups[0] == std::vector<int>{0, 1});
+    CHECK(groups[1] == std::vector<int>{2, 3});
+}

@@ -1,6 +1,7 @@
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
+#include <iterator>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
 #include <Poseidon/UI/Controls/CursorLayout.hpp>
@@ -330,6 +331,14 @@ CStaticMap::CStaticMap(ControlsContainer* parent, int idc, const ParamEntry& cls
 
     _infoWaypoint.Load(cls >> "Waypoint");
     _infoWaypointCompleted.Load(cls >> "WaypointCompleted");
+
+    Texture* const objectIcons[] = {
+        _infoTree.icon,     _infoSmallTree.icon,   _infoBush.icon,      _infoChurch.icon,
+        _infoChapel.icon,   _infoCross.icon,       _infoRock.icon,      _infoBunker.icon,
+        _infoFortress.icon, _infoFountain.icon,    _infoViewTower.icon, _infoLighthouse.icon,
+        _infoQuay.icon,     _infoFuelstation.icon, _infoHospital.icon,  _infoBusStop.icon,
+    };
+    GEngine->RegisterTextureStack(objectIcons, static_cast<int>(std::size(objectIcons)));
 
     EnableCtrl(true);
 
@@ -2148,6 +2157,7 @@ void CStaticMap::OnDraw(float alpha)
         }
     }
 
+    GEngine->BeginDecalRun();
     DrawBackground();
 
 #if _ENABLE_CHEATS
@@ -2156,6 +2166,7 @@ void CStaticMap::OnDraw(float alpha)
         DrawGrid();
 
     DrawExt(alpha);
+    GEngine->EndDecalRun();
 
     if (_parent->IsTop() && !GWorld->GetCameraEffect())
     {

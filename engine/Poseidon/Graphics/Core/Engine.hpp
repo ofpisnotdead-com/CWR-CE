@@ -508,10 +508,14 @@ class Engine : public IGraphicsEngine
     virtual void EnableReorderQueues(bool enableReorded) {}
     virtual void FlushQueues() {}
 
-    // The scene brackets a back-to-front run of DrawDecal calls with nothing
-    // else drawn in between, so a backend can stream the whole run at once.
+    // Brackets a stretch of queued screen-space draws (scene decals, map
+    // layers) so a backend can stream the run's geometry at once. Any draw
+    // outside the queue inside the run first flushes what the run recorded.
     virtual void BeginDecalRun() {}
     virtual void EndDecalRun() {}
+    // Textures that often alternate inside a decal run; a backend may stack
+    // those of equal shape so the run draws them together.
+    virtual void RegisterTextureStack(Texture* const* textures, int count) {}
 
     // Shadow pipeline.  Wraps the per-caster shadow draw loop in scene.cpp:
     //   BeginShadowPass()   — color writes off, stencil REPLACE 0xFF

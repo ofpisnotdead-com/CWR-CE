@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 namespace Poseidon
 {
 
@@ -35,6 +37,37 @@ inline bool CanStackDecalFrames(const DecalFrameShape* frames, int count, int ma
             return false;
     }
     return true;
+}
+
+// Splits textures into stacks of identical shape, in first-seen order. A
+// texture that matches no other one, or overflows the limits, stays out.
+inline std::vector<std::vector<int>> GroupStackableTextures(const std::vector<DecalFrameShape>& shapes, int maxLayers)
+{
+    std::vector<std::vector<int>> groups;
+    std::vector<bool> used(shapes.size(), false);
+    for (size_t i = 0; i < shapes.size(); i++)
+    {
+        if (used[i])
+            continue;
+        std::vector<int> group{static_cast<int>(i)};
+        std::vector<DecalFrameShape> members{shapes[i]};
+        for (size_t j = i + 1; j < shapes.size() && static_cast<int>(group.size()) < maxLayers; j++)
+        {
+            if (used[j])
+                continue;
+            members.push_back(shapes[j]);
+            if (CanStackDecalFrames(members.data(), static_cast<int>(members.size()), maxLayers))
+                group.push_back(static_cast<int>(j));
+            else
+                members.pop_back();
+        }
+        if (group.size() < 2)
+            continue;
+        for (int index : group)
+            used[static_cast<size_t>(index)] = true;
+        groups.push_back(std::move(group));
+    }
+    return groups;
 }
 
 } // namespace Poseidon

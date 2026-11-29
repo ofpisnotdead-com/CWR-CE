@@ -160,7 +160,7 @@ int QueueGL33::Allocate(TextureGL33* tex, unsigned int arrayTex, int level, int 
     if (tip >= minI && tip < maxI && _triUsed[tip])
     {
         TriQueue& triq = _tri[tip];
-        if (tex == triq._texture && arrayTex == triq._arrayTexture && spec == triq._special)
+        if (IsSameQueueTexture(triq, tex, arrayTex) && spec == triq._special)
             index = tip;
     }
 
@@ -172,7 +172,7 @@ int QueueGL33::Allocate(TextureGL33* tex, unsigned int arrayTex, int level, int 
             if (_triUsed[i])
             {
                 TriQueue& triq = _tri[i];
-                if (tex != triq._texture || arrayTex != triq._arrayTexture || spec != triq._special)
+                if (!IsSameQueueTexture(triq, tex, arrayTex) || spec != triq._special)
                     continue;
                 index = i;
             }
