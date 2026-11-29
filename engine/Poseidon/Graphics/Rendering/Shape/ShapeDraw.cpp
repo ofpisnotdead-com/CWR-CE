@@ -265,6 +265,7 @@ LODShapeWithShadow* ShapeBank::New(const char* name, bool reversed, bool shadow)
     {
         shape->OrSpecial(NoShadow);
     }
+    shape->MarkRenderingPending();
     _cache.Insert(cacheKey, Link<LODShapeWithShadow>(shape));
 
     const double _perfShapeLoadMs = ::Poseidon::Dev::Perf::ElapsedMs(_perfShapeLoadStart);
@@ -303,20 +304,22 @@ void Shape::ReleaseVBuffer()
 
 void ShapeBank::ReleaseAllVBuffers()
 {
-    ForEach(
-        [](LODShapeWithShadow& shape)
-        {
-            for (int l = 0; l < shape.NLevels(); l++)
-            {
-                Shape* level = shape.Level(l);
-                level->ReleaseVBuffer();
-            }
-        });
+    ForEach([](LODShapeWithShadow& shape) { shape.ReleaseVBuffers(); });
+}
+
+void LODShape::ReleaseVBuffers()
+{
+    for (int l = 0; l < NLevels(); l++)
+    {
+        Level(l)->ReleaseVBuffer();
+    }
+    _renderingPending = true;
 }
 
 void LODShape::OptimizeRendering()
 {
     LODShape* shape = this;
+    _renderingPending = false;
     bool reload = false;
     for (int l = 0; l < shape->NLevels(); l++)
     {
