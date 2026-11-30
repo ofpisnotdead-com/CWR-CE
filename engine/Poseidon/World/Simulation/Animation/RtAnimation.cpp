@@ -144,7 +144,7 @@ void AnimationRTWeights::AddSelection(Shape* shape, int selIndex, int matrixInde
                     minIW = iw, minI = i;
                 }
             }
-            if (minI > 0)
+            if (minI >= 0)
             {
                 entry[minI] = pair;
             }
