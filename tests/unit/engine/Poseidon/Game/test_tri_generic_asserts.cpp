@@ -141,6 +141,25 @@ TEST_CASE("triAssertNe - scalar inequality", "[tri][generic-assert][triAssertNe]
     REQUIRE_THAT(S(TriAssertNe(nullptr, Arr2(GScalar(3), GScalar(3)))), ContainsSubstring("got 3"));
 }
 
+TEST_CASE("Trident assertions use boolean values", "[tri][generic-assert]")
+{
+    InitFixture fix;
+    const GameValue yes(true);
+    const GameValue no(false);
+
+    CHECK(S(TriAssertEq(nullptr, Arr2(no, yes))) == "FAIL:expected == true, got false");
+    CHECK(S(TriAssertEq(nullptr, Arr2(yes, yes))) == "OK");
+    CHECK(S(TriAssertEq(nullptr, Arr2(no, no))) == "OK");
+    CHECK(S(TriAssertEq(nullptr, Arr2(no, GStr("")))) == "FAIL:expected == , got false");
+    CHECK(S(TriAssertEq(nullptr, Arr2(GStr("true"), yes))) == "FAIL:expected == true, got true");
+    CHECK(S(TriAssertNe(nullptr, Arr2(yes, no))) == "OK");
+    CHECK(S(TriAssertNe(nullptr, Arr2(no, no))) == "FAIL:expected != false, got false");
+    CHECK(S(TriAssert(nullptr, Arr1(yes))) == "OK");
+    CHECK(S(TriAssert(nullptr, Arr1(no))) == "FAIL:expected truthy, got false");
+    CHECK(S(TriRefute(nullptr, Arr1(yes))) == "FAIL:expected falsy, got true");
+    CHECK(S(TriRefute(nullptr, Arr1(no))) == "OK");
+}
+
 // ============================================================================
 // triAssertGt / triAssertGe / triAssertLt / triAssertLe
 // ============================================================================

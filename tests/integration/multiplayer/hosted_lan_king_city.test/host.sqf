@@ -3,7 +3,7 @@ triClick 105
 triAssertEq [(triDisplay), 8]
 triInvokeButton 104
 triAssertEq [(triDisplay), 17]
-triAssertEq [triSelectListByData [101, "demo"], true]
+triAssertEq [triSelectListByData [101, "Demo"], true]
 triWait 1000
 triAssertEq [triSelectList [102, 2], true]
 triAssertEq [(triListSel 102), 2]
