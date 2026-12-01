@@ -17,7 +17,7 @@ namespace
 std::vector<std::string> GRemoteExecLog;
 
 // Convert any GameValue to its display string (for failure messages).
-// Scalars use %g; strings use the raw value (GetString, no quotes).
+// Scalars use %g, booleans use true or false, and strings are unquoted.
 static std::string TriValStr(const GameValue& v)
 {
     if (v.GetType() == GameScalar)
@@ -26,12 +26,27 @@ static std::string TriValStr(const GameValue& v)
         snprintf(buf, sizeof(buf), "%g", (float)(GameScalarType)v);
         return buf;
     }
+    if (v.GetType() == GameBool)
+        return static_cast<GameBoolType>(v) ? "true" : "false";
     return std::string(((RString)(GameStringType)v).Data());
 }
 
-// Truthy: non-zero scalar, non-empty string that is not "0".
+static bool TriValuesEqual(const GameValue& lhs, const GameValue& rhs)
+{
+    const auto lhsType = lhs.GetType();
+    const auto rhsType = rhs.GetType();
+    if (lhsType == GameBool || rhsType == GameBool)
+        return lhsType == rhsType && static_cast<GameBoolType>(lhs) == static_cast<GameBoolType>(rhs);
+    if (lhsType == GameScalar && rhsType == GameScalar)
+        return static_cast<GameScalarType>(lhs) == static_cast<GameScalarType>(rhs);
+    return TriValStr(lhs) == TriValStr(rhs);
+}
+
+// Truthy: true boolean, non-zero scalar, or non-empty string other than "0".
 static bool TriIsTruthy(const GameValue& v)
 {
+    if (v.GetType() == GameBool)
+        return static_cast<GameBoolType>(v);
     if (v.GetType() == GameScalar)
         return (float)(GameScalarType)v != 0.0f;
     std::string s = TriValStr(v);
@@ -92,7 +107,7 @@ static bool TriParseCommaFloats(const char* s, float* out, int n)
 
 } // namespace
 
-/// triAssert [value] — OK if value is truthy (non-zero scalar or non-empty/"0" string).
+/// triAssert [value] - OK if value is truthy.
 GameValue TriAssert(const GameState*, GameValuePar arg)
 {
     if (arg.GetType() != GameArray)
@@ -100,6 +115,8 @@ GameValue TriAssert(const GameState*, GameValuePar arg)
     const GameArrayType& a = arg;
     if (a.Size() < 1)
         return GameValue("FAIL:expected [value]");
+    if (a[0].GetNil())
+        return GameValue("FAIL:assertion operand is nil");
     if (TriIsTruthy(a[0]))
         return GameValue("OK");
     char buf[256];
@@ -107,7 +124,7 @@ GameValue TriAssert(const GameState*, GameValuePar arg)
     return GameValue(buf);
 }
 
-/// triRefute [value] — OK if value is falsy (zero scalar or empty/"0" string).
+/// triRefute [value] - OK if value is falsy.
 GameValue TriRefute(const GameState*, GameValuePar arg)
 {
     if (arg.GetType() != GameArray)
@@ -115,6 +132,8 @@ GameValue TriRefute(const GameState*, GameValuePar arg)
     const GameArrayType& a = arg;
     if (a.Size() < 1)
         return GameValue("FAIL:expected [value]");
+    if (a[0].GetNil())
+        return GameValue("FAIL:assertion operand is nil");
     if (!TriIsTruthy(a[0]))
         return GameValue("OK");
     char buf[256];
@@ -123,7 +142,6 @@ GameValue TriRefute(const GameState*, GameValuePar arg)
 }
 
 /// triAssertEq [got, expected] — OK if got == expected.
-/// Scalar: exact float equality. Otherwise: string representation equality.
 GameValue TriAssertEq(const GameState*, GameValuePar arg)
 {
     if (arg.GetType() != GameArray)
@@ -131,12 +149,9 @@ GameValue TriAssertEq(const GameState*, GameValuePar arg)
     const GameArrayType& a = arg;
     if (a.Size() < 2)
         return GameValue("FAIL:expected [got, expected]");
-    bool eq;
-    if (a[0].GetType() == GameScalar && a[1].GetType() == GameScalar)
-        eq = ((float)(GameScalarType)a[0] == (float)(GameScalarType)a[1]);
-    else
-        eq = (TriValStr(a[0]) == TriValStr(a[1]));
-    if (eq)
+    if (a[0].GetNil() || a[1].GetNil())
+        return GameValue("FAIL:comparison operand is nil");
+    if (TriValuesEqual(a[0], a[1]))
         return GameValue("OK");
     char buf[512];
     snprintf(buf, sizeof(buf), "FAIL:expected == %s, got %s", TriValStr(a[1]).c_str(), TriValStr(a[0]).c_str());
@@ -151,12 +166,9 @@ GameValue TriAssertNe(const GameState*, GameValuePar arg)
     const GameArrayType& a = arg;
     if (a.Size() < 2)
         return GameValue("FAIL:expected [got, expected]");
-    bool eq;
-    if (a[0].GetType() == GameScalar && a[1].GetType() == GameScalar)
-        eq = ((float)(GameScalarType)a[0] == (float)(GameScalarType)a[1]);
-    else
-        eq = (TriValStr(a[0]) == TriValStr(a[1]));
-    if (!eq)
+    if (a[0].GetNil() || a[1].GetNil())
+        return GameValue("FAIL:comparison operand is nil");
+    if (!TriValuesEqual(a[0], a[1]))
         return GameValue("OK");
     char buf[512];
     snprintf(buf, sizeof(buf), "FAIL:expected != %s, got %s", TriValStr(a[1]).c_str(), TriValStr(a[0]).c_str());

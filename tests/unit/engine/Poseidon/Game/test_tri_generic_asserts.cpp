@@ -141,6 +141,41 @@ TEST_CASE("triAssertNe - scalar inequality", "[tri][generic-assert][triAssertNe]
     REQUIRE_THAT(S(TriAssertNe(nullptr, Arr2(GScalar(3), GScalar(3)))), ContainsSubstring("got 3"));
 }
 
+TEST_CASE("Trident assertions use boolean values", "[tri][generic-assert]")
+{
+    InitFixture fix;
+    const GameValue yes(true);
+    const GameValue no(false);
+
+    CHECK(S(TriAssertEq(nullptr, Arr2(no, yes))) == "FAIL:expected == true, got false");
+    CHECK(S(TriAssertEq(nullptr, Arr2(yes, yes))) == "OK");
+    CHECK(S(TriAssertEq(nullptr, Arr2(no, no))) == "OK");
+    CHECK(S(TriAssertEq(nullptr, Arr2(no, GStr("")))) == "FAIL:expected == , got false");
+    CHECK(S(TriAssertEq(nullptr, Arr2(GStr("true"), yes))) == "FAIL:expected == true, got true");
+    CHECK(S(TriAssertNe(nullptr, Arr2(yes, no))) == "OK");
+    CHECK(S(TriAssertNe(nullptr, Arr2(no, no))) == "FAIL:expected != false, got false");
+    CHECK(S(TriAssert(nullptr, Arr1(yes))) == "OK");
+    CHECK(S(TriAssert(nullptr, Arr1(no))) == "FAIL:expected truthy, got false");
+    CHECK(S(TriRefute(nullptr, Arr1(yes))) == "FAIL:expected falsy, got true");
+    CHECK(S(TriRefute(nullptr, Arr1(no))) == "OK");
+}
+
+TEST_CASE("Trident assertions reject typed nil", "[tri][generic-assert]")
+{
+    InitFixture fix;
+    const GameValue missing(new GameDataNil(GameBool));
+    const GameValue no(false);
+    REQUIRE(missing.GetType() == GameBool);
+    REQUIRE(missing.GetNil());
+
+    CHECK(S(TriAssertEq(nullptr, Arr2(missing, no))) == "FAIL:comparison operand is nil");
+    CHECK(S(TriAssertEq(nullptr, Arr2(no, missing))) == "FAIL:comparison operand is nil");
+    CHECK(S(TriAssertNe(nullptr, Arr2(missing, GameValue(true)))) == "FAIL:comparison operand is nil");
+    CHECK(S(TriAssertNe(nullptr, Arr2(GameValue(true), missing))) == "FAIL:comparison operand is nil");
+    CHECK(S(TriAssert(nullptr, Arr1(missing))) == "FAIL:assertion operand is nil");
+    CHECK(S(TriRefute(nullptr, Arr1(missing))) == "FAIL:assertion operand is nil");
+}
+
 // ============================================================================
 // triAssertGt / triAssertGe / triAssertLt / triAssertLe
 // ============================================================================

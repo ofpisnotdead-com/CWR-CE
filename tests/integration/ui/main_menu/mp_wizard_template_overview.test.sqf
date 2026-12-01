@@ -14,7 +14,7 @@ triClick 104
 triAssertEq [(triDisplay), 17]
 
 // Pick the demo world and open its template wizard.
-triAssertEq [triSelectListByData [101, "demo"], true]
+triAssertEq [triSelectListByData [101, "Demo"], true]
 triSelectList [102, 1]
 triClick 1
 triAssertEq [(triDisplay), 67]
