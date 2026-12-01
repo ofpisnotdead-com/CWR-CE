@@ -160,6 +160,22 @@ TEST_CASE("Trident assertions use boolean values", "[tri][generic-assert]")
     CHECK(S(TriRefute(nullptr, Arr1(no))) == "OK");
 }
 
+TEST_CASE("Trident assertions reject typed nil", "[tri][generic-assert]")
+{
+    InitFixture fix;
+    const GameValue missing(new GameDataNil(GameBool));
+    const GameValue no(false);
+    REQUIRE(missing.GetType() == GameBool);
+    REQUIRE(missing.GetNil());
+
+    CHECK(S(TriAssertEq(nullptr, Arr2(missing, no))) == "FAIL:comparison operand is nil");
+    CHECK(S(TriAssertEq(nullptr, Arr2(no, missing))) == "FAIL:comparison operand is nil");
+    CHECK(S(TriAssertNe(nullptr, Arr2(missing, GameValue(true)))) == "FAIL:comparison operand is nil");
+    CHECK(S(TriAssertNe(nullptr, Arr2(GameValue(true), missing))) == "FAIL:comparison operand is nil");
+    CHECK(S(TriAssert(nullptr, Arr1(missing))) == "FAIL:assertion operand is nil");
+    CHECK(S(TriRefute(nullptr, Arr1(missing))) == "FAIL:assertion operand is nil");
+}
+
 // ============================================================================
 // triAssertGt / triAssertGe / triAssertLt / triAssertLe
 // ============================================================================

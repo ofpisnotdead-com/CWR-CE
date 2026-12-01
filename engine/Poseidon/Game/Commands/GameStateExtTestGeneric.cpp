@@ -115,6 +115,8 @@ GameValue TriAssert(const GameState*, GameValuePar arg)
     const GameArrayType& a = arg;
     if (a.Size() < 1)
         return GameValue("FAIL:expected [value]");
+    if (a[0].GetNil())
+        return GameValue("FAIL:assertion operand is nil");
     if (TriIsTruthy(a[0]))
         return GameValue("OK");
     char buf[256];
@@ -130,6 +132,8 @@ GameValue TriRefute(const GameState*, GameValuePar arg)
     const GameArrayType& a = arg;
     if (a.Size() < 1)
         return GameValue("FAIL:expected [value]");
+    if (a[0].GetNil())
+        return GameValue("FAIL:assertion operand is nil");
     if (!TriIsTruthy(a[0]))
         return GameValue("OK");
     char buf[256];
@@ -145,6 +149,8 @@ GameValue TriAssertEq(const GameState*, GameValuePar arg)
     const GameArrayType& a = arg;
     if (a.Size() < 2)
         return GameValue("FAIL:expected [got, expected]");
+    if (a[0].GetNil() || a[1].GetNil())
+        return GameValue("FAIL:comparison operand is nil");
     if (TriValuesEqual(a[0], a[1]))
         return GameValue("OK");
     char buf[512];
@@ -160,6 +166,8 @@ GameValue TriAssertNe(const GameState*, GameValuePar arg)
     const GameArrayType& a = arg;
     if (a.Size() < 2)
         return GameValue("FAIL:expected [got, expected]");
+    if (a[0].GetNil() || a[1].GetNil())
+        return GameValue("FAIL:comparison operand is nil");
     if (!TriValuesEqual(a[0], a[1]))
         return GameValue("OK");
     char buf[512];
