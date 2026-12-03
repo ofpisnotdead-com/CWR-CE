@@ -568,6 +568,12 @@ class Engine : public IGraphicsEngine
     virtual void SetSkinning(const SkinBoneRows* palette, int count, const Vector3* faceOffsets) {}
     virtual void ClearSkinning() {}
 
+    // GPU time of the opaque object pass, read back a few frames late without
+    // stalling; ObjectPassGpuMs is -1 until a result is available.
+    virtual void BeginObjectPassTimer() {}
+    virtual void EndObjectPassTimer() {}
+    virtual float ObjectPassGpuMs() const { return -1.0f; }
+
     virtual int HowLongIdle() { return 0; }
     virtual size_t GetDrawItemCount() const { return 0; }
     // Lifetime-of-process count of HIGH-severity GL/driver errors

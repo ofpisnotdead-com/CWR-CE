@@ -52,6 +52,7 @@ class FrameProfiler
         int drawCalls = 0;
         int streamUploads = 0;
         int vertexRefills = 0;
+        float gpuObjMs = -1.f; // GPU time of the object pass, -1 when not measured
     };
 
     struct PhaseStats
@@ -77,13 +78,14 @@ class FrameProfiler
         _lastMark = now;
     }
 
-    void EndFrame(int drawCalls, int streamUploads, int vertexRefills)
+    void EndFrame(int drawCalls, int streamUploads, int vertexRefills, float gpuObjMs)
     {
         const TimePoint now = Clock::now();
         _current.totalMs = DurMs(_frameStart, now);
         _current.drawCalls = drawCalls;
         _current.streamUploads = streamUploads;
         _current.vertexRefills = vertexRefills;
+        _current.gpuObjMs = gpuObjMs;
         _ring[_head] = _current;
         _head = (_head + 1) % kRingSize;
         if (_count < kRingSize)
@@ -130,6 +132,32 @@ class FrameProfiler
     float AvgVertexRefills() const
     {
         return Average([](const FrameRecord& r) { return r.vertexRefills; });
+    }
+    bool HasGpuObjTimes() const { return _count > 0 && Frame(0).gpuObjMs >= 0.f; }
+    // Stats over the frames that carry a GPU time; unmeasured frames are skipped.
+    PhaseStats GpuObjStats() const
+    {
+        PhaseStats s;
+        std::array<float, kRingSize> vals;
+        int n = 0;
+        float sum = 0.f;
+        for (int i = 0; i < _count; i++)
+        {
+            const float v = Frame(i).gpuObjMs;
+            if (v < 0.f)
+                continue;
+            vals[n++] = v;
+            sum += v;
+            if (v > s.maxMs)
+                s.maxMs = v;
+        }
+        if (n == 0)
+            return s;
+        s.avgMs = sum / n;
+        const int nth = (n * 95) / 100;
+        std::nth_element(vals.begin(), vals.begin() + nth, vals.begin() + n);
+        s.p95Ms = vals[nth];
+        return s;
     }
 
     void Reset()

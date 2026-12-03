@@ -333,6 +333,16 @@ void EngineGL33::DeinitVertexShaders()
         glDeleteBuffers(1, &s_skinUBO);
         s_skinUBO = 0;
     }
+    if (_objectPassQueries[0])
+    {
+        glDeleteQueries(kObjectPassQueries, _objectPassQueries);
+        for (int i = 0; i < kObjectPassQueries; i++)
+        {
+            _objectPassQueries[i] = 0;
+            _objectPassPending[i] = false;
+        }
+        _objectPassActive = false;
+    }
     GL33Bind::Invalidate();
 }
 

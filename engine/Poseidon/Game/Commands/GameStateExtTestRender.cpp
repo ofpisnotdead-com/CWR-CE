@@ -431,6 +431,11 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
     }
     off += snprintf(buf + off, sizeof(buf) - off, " calls=%.0f uploads=%.0f frames=%d", perf.AvgDrawCalls(),
                     perf.AvgStreamUploads(), perf.FrameCount());
+    if (perf.HasGpuObjTimes())
+    {
+        const auto gpu = perf.GpuObjStats();
+        off += snprintf(buf + off, sizeof(buf) - off, " gpu:obj=%.2f/%.2f", gpu.avgMs, gpu.p95Ms);
+    }
     for (int p = Dev::FrameProfiler::PhaseDrawFirst; p <= Dev::FrameProfiler::PhaseDrawLast; p++)
     {
         const auto s = perf.Stats(static_cast<Dev::FrameProfiler::Phase>(p));

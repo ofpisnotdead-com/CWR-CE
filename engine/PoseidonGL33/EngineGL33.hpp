@@ -995,11 +995,22 @@ class EngineGL33 : public Engine
     void SetSkinning(const Poseidon::SkinBoneRows* palette, int count, const Vector3* faceOffsets) override;
     void ClearSkinning() override { _skinArmed = false; }
 
+    void BeginObjectPassTimer() override;
+    void EndObjectPassTimer() override;
+    float ObjectPassGpuMs() const override { return _objectPassGpuMs; }
+
   private:
     // A palette is armed (SetSkinning .. ClearSkinning) and the current mesh
     // (BeginMeshTL .. EndMeshTL) carries a skin stream to apply it to.
     bool _skinArmed = false;
     bool _skinDraw = false;
+
+    static constexpr int kObjectPassQueries = 4;
+    unsigned int _objectPassQueries[kObjectPassQueries] = {};
+    bool _objectPassPending[kObjectPassQueries] = {};
+    int _objectPassQuery = 0;
+    bool _objectPassActive = false;
+    float _objectPassGpuMs = -1.0f;
 
   public:
     void InitGL();

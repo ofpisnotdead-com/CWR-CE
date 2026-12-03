@@ -324,6 +324,7 @@ list(APPEND POSEIDON_TEST_SOURCES
 
     # Debug tests (batch-11)
     Dev/Debug/test_debug_profiling.cpp
+    Dev/Diag/test_frame_profiler.cpp
     Dev/Debug/test_debug_commands.cpp
 
     # Mission introspection

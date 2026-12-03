@@ -1739,7 +1739,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
     }
 
     perf.Mark(Dev::FrameProfiler::PhaseSwap);
-    perf.EndFrame(Poseidon::gPerfDrawCalls, Poseidon::gPerfStreamUploads, Poseidon::gPerfVertexRefills);
+    perf.EndFrame(Poseidon::gPerfDrawCalls, Poseidon::gPerfStreamUploads, Poseidon::gPerfVertexRefills,
+                  GEngine ? GEngine->ObjectPassGpuMs() : -1.0f);
     Poseidon::gPerfDrawCalls = 0;
     Poseidon::gPerfStreamUploads = 0;
     Poseidon::gPerfVertexRefills = 0;
