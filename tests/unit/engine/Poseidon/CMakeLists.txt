@@ -250,6 +250,7 @@ list(APPEND POSEIDON_TEST_SOURCES
 
     # Simulation tests (batch-03)
     World/Simulation/test_animation.cpp
+    World/Simulation/test_skin_stream.cpp
 
     # Rendering tests (batch-06)
     Graphics/Rendering/test_shape.cpp
