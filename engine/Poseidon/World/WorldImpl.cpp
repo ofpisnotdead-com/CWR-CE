@@ -11,6 +11,7 @@
 #include <Poseidon/UI/UIActiveDisplay.hpp>
 #include <Poseidon/UI/OptionsUICommon.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/World/SimulateAndCompact.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -702,19 +703,12 @@ void World::SimulateCloudlets(float deltaT)
 {
     SimulationImportance prec = SimulateVisibleFar;
 
-    for (int i = 0; i < _cloudlets.Size();)
-    {
-        Entity* vehicle = _cloudlets[i];
-        vehicle->Simulate(deltaT, prec);
-        if (!vehicle->ToDelete())
-        {
-            i++;
-        }
-        else
-        {
-            _cloudlets.Delete(i);
-        }
-    }
+    SimulateAndCompact(_cloudlets,
+                       [&](Entity* vehicle)
+                       {
+                           vehicle->Simulate(deltaT, prec);
+                           return vehicle->ToDelete();
+                       });
 }
 
 void World::SimulateAllVehicles(float deltaT, float noAccDeltaT, Entity* cameraVehicle)
