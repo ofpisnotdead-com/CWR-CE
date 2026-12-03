@@ -8,7 +8,7 @@
 #include "../../../helpers/options_preamble.sqf"
 #include "../../../helpers/controls_preamble.sqf"
 
-triClickText "Mouse"
+triClick 1402
 triAssertEq [(triDisplay), 9099]
 triAssertIncludes [(triVisibleTexts), "Mouse sensitivity X"]
 
@@ -37,7 +37,7 @@ triSimFrames 6
 triMouseLeft 0
 triAssertIncludes [(triVisibleTexts), "Keyboard & Mouse"]
 
-triClickText "Mouse"
+triClick 1402
 triAssertIncludes [(triVisibleTexts), "Mouse sensitivity X"]
 
 private _afterBack = triControlText 522;

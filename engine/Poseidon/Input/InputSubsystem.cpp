@@ -1109,6 +1109,8 @@ void InputSubsystem::LoadKeys()
     GInput.mouse.tuning.accelExponent = mouse.accelExponent;
     GInput.mouse.tuning.menuCursorScale = mouse.menuCursorScale;
     GInput.mouse.tuning.extendedRange = mouse.extendedRange;
+    GInput.mouse.tuning.aimDeadZoneMode = mouse.aimDeadZoneMode;
+    GInput.mouse.tuning.aimDeadZoneDeg = mouse.aimDeadZoneDeg;
 
     GInput.gamepad.enabled = gamepad.enabled;
     GInput.gamepad.reverseYStick = gamepad.reverseYStick;
@@ -1144,6 +1146,8 @@ void InputSubsystem::SaveKeys()
     mouse.accelExponent = GInput.mouse.tuning.accelExponent;
     mouse.menuCursorScale = GInput.mouse.tuning.menuCursorScale;
     mouse.extendedRange = GInput.mouse.tuning.extendedRange;
+    mouse.aimDeadZoneMode = GInput.mouse.tuning.aimDeadZoneMode;
+    mouse.aimDeadZoneDeg = GInput.mouse.tuning.aimDeadZoneDeg;
     mouse.Save(MouseCfgPath());
 }
 

@@ -234,8 +234,14 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     const float coef = 0.25f;
     const float invCoef = 1 / coef;
 
-    float minInaccY = floatMin(0, (Type()->_minGunTurn - yRotWanted) * invCoef);
-    float maxInaccY = floatMax(0, (Type()->_maxGunTurn - yRotWanted) * invCoef);
+    float minGunTurn = Type()->_minGunTurn;
+    float maxGunTurn = Type()->_maxGunTurn;
+    if (QIsManual())
+    {
+        PlayerGunTurnLimits(minGunTurn, maxGunTurn);
+    }
+    float minInaccY = floatMin(0, (minGunTurn - yRotWanted) * invCoef);
+    float maxInaccY = floatMax(0, (maxGunTurn - yRotWanted) * invCoef);
 
     saturate(_aimInaccuracyY, minInaccY, maxInaccY);
 

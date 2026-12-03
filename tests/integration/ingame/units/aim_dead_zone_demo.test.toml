@@ -1,0 +1,7 @@
+tags = ["units", "input"]
+binary = "PoseidonGame"
+mission = "tests/integration/missions/action_menu_weapon.Demo"
+data_dir = "packages/Demo"
+timeout = 120
+assert_timeout = 30
+extra_args = ["--dev", "--no-splash", "--width", "640", "--height", "480"]

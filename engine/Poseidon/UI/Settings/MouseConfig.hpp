@@ -13,6 +13,8 @@
 //            range the original sensitivity sliders shipped with).
 //   3. UI:   MousePage applies values live and Saves on Unmount.
 
+#include <Poseidon/Input/AimDeadZone.hpp>
+
 #include <string>
 
 
@@ -22,8 +24,8 @@ class MouseConfig
 {
 public:
     // Schema version.  A file with no `version` key is treated as v1 and
-    // migrated to v2 on load (see Load).  Bump on every schema change.
-    static constexpr int kCurrentVersion = 2;
+    // migrated on load (see Load).  Bump on every schema change.
+    static constexpr int kCurrentVersion = 3;
     // baseScale the legacy v1 sensitivities were authored against (MigrateSensitivity).
     static constexpr float kLegacyBaseScale = 1.5f;
 
@@ -44,8 +46,11 @@ public:
     float menuCursorScale = 1.0f;
     bool  extendedRange   = false;
 
-    // Version actually parsed from the file (kCurrentVersion for a fresh
-    // instance / a v2 file; 1 for a legacy file that was migrated).
+    // --- v3 fields (infantry aim dead zone; Original keeps the soldier config) ---
+    int   aimDeadZoneMode = static_cast<int>(AimDeadZoneMode::Original);
+    int   aimDeadZoneDeg  = kAimDeadZoneDefaultDeg;
+
+    // Schema version after Load; older files are migrated, so always kCurrentVersion.
     int   version         = kCurrentVersion;
 
     // Reset every field to factory defaults.

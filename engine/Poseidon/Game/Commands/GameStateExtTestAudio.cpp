@@ -270,6 +270,7 @@ GameValue TriMouseLeft(const GameState*, GameValuePar);
 GameValue TriMouseRight(const GameState*, GameValuePar);
 GameValue TriMouseMid(const GameState*, GameValuePar);
 GameValue TriMouseDelta(const GameState*, GameValuePar);
+GameValue TriSetAimDeadZone(const GameState*, GameValuePar);
 GameValue TriCursorScroll(const GameState*, GameValuePar);
 GameValue TriObjectPos(const GameState*);
 GameValue TriCamPos(const GameState*);
@@ -3296,6 +3297,7 @@ INIT_MODULE(GameStateExtTest, 3)
     GGameState.NewFunction(GameFunction(GameString, "triMouseRight", TriMouseRight, GameScalar));
     GGameState.NewFunction(GameFunction(GameString, "triMouseMid", TriMouseMid, GameScalar));
     GGameState.NewFunction(GameFunction(GameString, "triMouseDelta", TriMouseDelta, GameArray));
+    GGameState.NewFunction(GameFunction(GameString, "triSetAimDeadZone", TriSetAimDeadZone, GameArray));
     GGameState.NewFunction(GameFunction(GameString, "triFontTune", TriFontTune, GameArray));
     GGameState.NewNularOp(GameNular(GameString, "triFontDump", TriFontDump));
 

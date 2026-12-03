@@ -5,6 +5,7 @@
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 
 namespace Poseidon
@@ -94,6 +95,13 @@ void MousePage::Unmount(OptionsShell& shell)
     ScrollListPage::Unmount(shell);
 }
 
+int MousePage::MouseProvider::RowCount() const
+{
+    const bool custom =
+        InputSubsystem::Instance().GetMouseTuning().aimDeadZoneMode == static_cast<int>(AimDeadZoneMode::Custom);
+    return custom ? kRowCount : kRowAimDeadZoneSize;
+}
+
 const char* MousePage::MouseProvider::RowLabel(int row) const
 {
     switch (row)
@@ -108,6 +116,10 @@ const char* MousePage::MouseProvider::RowLabel(int row) const
             return LocalizeString("STR_DISP_OPT_MOUSE_SENSITIVITY_Y");
         case kRowMouseDpi:
             return LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_DPI", "Mouse DPI");
+        case kRowAimDeadZone:
+            return LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_AIM_DEADZONE", "Aim dead zone");
+        case kRowAimDeadZoneSize:
+            return LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_AIM_DEADZONE_SIZE", "Aim dead zone size");
         default:
             return "";
     }
@@ -129,6 +141,13 @@ const char* MousePage::MouseProvider::RowDescription(int row) const
             return LocalizeStringWithFallback(
                 "STR_DISP_OPT_MOUSE_DPI_DESC",
                 "Set this to your mouse's DPI (or close). Fine-tune with sensitivity for a smoother feel.");
+        case kRowAimDeadZone:
+            return LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_AIM_DEADZONE_DESC",
+                                              "How far your weapon moves sideways before your soldier turns. "
+                                              "Original keeps the classic zone. Also applies to the controller.");
+        case kRowAimDeadZoneSize:
+            return LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_AIM_DEADZONE_SIZE_DESC",
+                                              "Angle your weapon can move to each side before your soldier turns.");
         default:
             return "";
     }
@@ -149,6 +168,10 @@ OptionsScrollList::RowDef MousePage::MouseProvider::RowFor(int row) const
             return {532, nullptr, -1};
         case kRowMouseDpi:
             return {542, kMouseDpiLabels, kMouseDpiPresetCount};
+        case kRowAimDeadZone:
+            return {552, m_aimDeadZoneOptions.data(), kAimDeadZoneModeCount};
+        case kRowAimDeadZoneSize:
+            return {562, nullptr, -1};
         default:
             return {-1, nullptr, 0};
     }
@@ -160,6 +183,11 @@ void MousePage::MouseProvider::RefreshToggleTexts() const
     m_toggleText[1] = LocalizeString("STR_ENABLED");
     m_toggleOptions[0] = m_toggleText[0].c_str();
     m_toggleOptions[1] = m_toggleText[1].c_str();
+    m_aimDeadZoneText[0] = LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_AIM_DEADZONE_ORIGINAL", "Original");
+    m_aimDeadZoneText[1] = LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_AIM_DEADZONE_OFF", "Off");
+    m_aimDeadZoneText[2] = LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_AIM_DEADZONE_CUSTOM", "Custom");
+    for (size_t i = 0; i < m_aimDeadZoneText.size(); ++i)
+        m_aimDeadZoneOptions[i] = m_aimDeadZoneText[i].c_str();
 }
 
 int MousePage::MouseProvider::RowValue(int row) const
@@ -180,6 +208,10 @@ int MousePage::MouseProvider::RowValue(int row) const
             const auto& t = sub.GetMouseTuning();
             return MousePage::DpiToIndex(t.dpiNormalize, t.mouseDpi);
         }
+        case kRowAimDeadZone:
+            return sub.GetMouseTuning().aimDeadZoneMode;
+        case kRowAimDeadZoneSize:
+            return sub.GetMouseTuning().aimDeadZoneDeg;
         default:
             return 0;
     }
@@ -220,7 +252,34 @@ void MousePage::MouseProvider::SetRowValue(int row, int value)
             }
             return;
         }
+        case kRowAimDeadZone:
+            if (value < 0 || value >= kAimDeadZoneModeCount)
+                return;
+            sub.GetMouseTuning().aimDeadZoneMode = value;
+            return;
+        case kRowAimDeadZoneSize:
+            sub.GetMouseTuning().aimDeadZoneDeg = std::clamp(value, kAimDeadZoneMinDeg, kAimDeadZoneMaxDeg);
+            return;
     }
+}
+
+const char* MousePage::MouseProvider::SliderValueText(int row) const
+{
+    if (row != kRowAimDeadZoneSize)
+        return nullptr;
+    char buffer[32];
+    snprintf(buffer, sizeof(buffer),
+             LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_AIM_DEADZONE_SIZE_FORMAT", "%d deg"),
+             InputSubsystem::Instance().GetMouseTuning().aimDeadZoneDeg);
+    m_sliderValueText = buffer;
+    return m_sliderValueText.c_str();
+}
+
+OptionsScrollList::SliderRange MousePage::MouseProvider::SliderRangeFor(int row) const
+{
+    if (row == kRowAimDeadZoneSize)
+        return {kAimDeadZoneMinDeg, kAimDeadZoneMaxDeg, 1};
+    return {};
 }
 
 } // namespace Poseidon

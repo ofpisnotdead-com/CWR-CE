@@ -1,8 +1,9 @@
 #pragma once
 
-// Mouse settings page — Y-axis inversion, button swap, sensitivity X / Y, Mouse DPI.
+// Mouse settings page - Y-axis inversion, button swap, sensitivity X / Y, Mouse DPI,
+// aim dead zone.
 //
-// 5 rows + auto-appended Close.  All apply live (matching the
+// 6 rows (7 with a Custom dead zone) + auto-appended Close.  All apply live (matching the
 // way the RscDisplayConfigure handled them).  Cancel via Close
 // snapshots the values on Mount and restores them — same pattern as
 // DisplayConfigure's `_old*` members, lifted into the page.
@@ -54,21 +55,28 @@ class MousePage : public ScrollListPage
             kRowSensitivityX    = 2,
             kRowSensitivityY    = 3,
             kRowMouseDpi        = 4,
-            kRowCount           = 5,
+            kRowAimDeadZone     = 5,
+            kRowAimDeadZoneSize = 6,
+            kRowCount           = 7,
         };
 
-        int RowCount() const override { return kRowCount; }
+        int RowCount() const override;
         const char* RowLabel(int row) const override;
         const char* RowDescription(int row) const override;
         OptionsScrollList::RowDef RowFor(int row) const override;
         int RowValue(int row) const override;
         void SetRowValue(int row, int value) override;
+        const char* SliderValueText(int row) const override;
+        OptionsScrollList::SliderRange SliderRangeFor(int row) const override;
 
       private:
         void RefreshToggleTexts() const;
 
         mutable std::array<std::string, 2> m_toggleText;
         mutable std::array<const char*, 2> m_toggleOptions{};
+        mutable std::array<std::string, 3> m_aimDeadZoneText;
+        mutable std::array<const char*, 3> m_aimDeadZoneOptions{};
+        mutable std::string m_sliderValueText;
     };
 
     MouseProvider m_mouse;

@@ -970,6 +970,8 @@ class Man: public Person
 
 	float RifleInaccuracy() const;
 
+	void PlayerGunTurnLimits( float &minTurn, float &maxTurn ) const;
+
 	bool IsVirtual( CameraType camType ) const override;
 	bool IsVirtualX( CameraType camType ) const override;
 	bool IsGunner( CameraType camType ) const override;

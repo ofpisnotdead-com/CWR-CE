@@ -122,6 +122,29 @@ TEST_CASE("OptionsScrollList row policy keeps disabled rows focusable but inert"
     CHECK(OptionsScrollList::CanRowOpenBinding(OptionsScrollList::KindBinding, true) == false);
 }
 
+TEST_CASE("OptionsScrollList default slider range snaps to 5 percent steps", "[optionsUI][UI]")
+{
+    const OptionsScrollList::SliderRange range;
+    CHECK(OptionsScrollList::SliderValueAt(0.0f, range) == 0);
+    CHECK(OptionsScrollList::SliderValueAt(0.51f, range) == 50);
+    CHECK(OptionsScrollList::SliderValueAt(0.53f, range) == 55);
+    CHECK(OptionsScrollList::SliderValueAt(1.0f, range) == 100);
+    CHECK(OptionsScrollList::SliderValueAt(-1.0f, range) == 0);
+    CHECK(OptionsScrollList::SliderValueAt(2.0f, range) == 100);
+    CHECK(OptionsScrollList::SliderFillPercent(35, range) == 35);
+}
+
+TEST_CASE("OptionsScrollList custom slider range maps the track onto its own steps", "[optionsUI][UI]")
+{
+    const OptionsScrollList::SliderRange range{1, 30, 1};
+    CHECK(OptionsScrollList::SliderValueAt(0.0f, range) == 1);
+    CHECK(OptionsScrollList::SliderValueAt(1.0f, range) == 30);
+    CHECK(OptionsScrollList::SliderValueAt(0.5f, range) == 16);
+    CHECK(OptionsScrollList::SliderFillPercent(1, range) == 0);
+    CHECK(OptionsScrollList::SliderFillPercent(30, range) == 100);
+    CHECK(OptionsScrollList::SliderFillPercent(16, range) == 51);
+}
+
 TEST_CASE("UITestEngine returns semantic text when controls render a clipped marquee", "[optionsUI][UI]")
 {
     TestSemanticControl ctrl;
@@ -183,6 +206,16 @@ TEST_CASE("OptionsScrollList::FormatCell clips idle cells and marquees focused o
 
     OptionsScrollList::FormatCell("Načíst vybrané mody", 8, true, advanced, buf, sizeof(buf));
     CHECK(Foundation::CountUtf8Codepoints(buf) == 8);
+}
+
+TEST_CASE("OptionsScrollList focused 18-character row labels marquee within the visible label column",
+          "[optionsUI][UI]")
+{
+    char buf[80];
+    const DWORD advanced = (DWORD)OptionsScrollList::kPauseMs + (DWORD)OptionsScrollList::kScrollPeriodMs * 4;
+    OptionsScrollList::FormatCell("Mouse buttons swap", OptionsScrollList::kLabelInnerChars, true, advanced, buf,
+                                  sizeof(buf));
+    CHECK(std::string(buf).rfind("Mouse", 0) != 0);
 }
 
 TEST_CASE("OptionsPage cycle membership helper only accepts listed IDCs", "[optionsUI][UI]")

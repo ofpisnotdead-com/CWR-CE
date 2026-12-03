@@ -1,5 +1,6 @@
 // Mouse DPI selector: the new preset stepper must appear on the Mouse page,
-// cycle through presets, and keep its value across a Back / reopen.
+// cycle through presets, and keep its value across a Back / reopen. The aim
+// dead zone stepper then cycles and shows its size row only for Custom.
 //
 // Companion to mouse_sensitivity_back_persists — same Back-persistence shape,
 // but for the Mouse DPI stepper added for HiDPI mice.  The row label has a
@@ -9,7 +10,8 @@
 #include "../../../helpers/options_preamble.sqf"
 #include "../../../helpers/controls_preamble.sqf"
 
-triClickText "Mouse"
+triSetAimDeadZone [0, 5]
+triClick 1402
 triAssertEq [(triDisplay), 9099]
 triAssertIncludes [(triVisibleTexts), "Mouse DPI"]
 
@@ -41,12 +43,26 @@ triMouseLeft 0
 triAssertIncludes [(triVisibleTexts), "Keyboard & Mouse"]
 
 // Reopen Mouse — the DPI selection must have survived.
-triClickText "Mouse"
+triClick 1402
 triAssertIncludes [(triVisibleTexts), "Mouse DPI"]
 
 private _afterBack = triControlText 541;
 if (_afterBack != _chosen) exitWith {
     format ["FAIL:dpi_changed_after_back before=%1 after=%2", _chosen, _afterBack]
 };
+
+// Aim dead zone is row 5 / slot 5: label 550, stepper value 551, Next arrow 559.
+// The size slider row only exists while the mode is Custom.
+triAssertEq [(triControlText 550), "Aim dead zone"]
+triAssertEq [(triControlText 551), "Original"]
+triAssertExcludes [(triVisibleTexts), "Aim dead zone size"]
+triClick 559
+triSimFrames 2
+triAssertEq [(triControlText 551), "Off"]
+triAssertExcludes [(triVisibleTexts), "Aim dead zone size"]
+triClick 559
+triSimFrames 2
+triAssertEq [(triControlText 551), "Custom"]
+triAssertEq [(triControlText 560), "Aim dead zone size"]
 
 triEndTest
