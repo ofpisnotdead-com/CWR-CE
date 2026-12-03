@@ -992,7 +992,11 @@ void Object::Draw(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
     // test if reference points to valid object
     // get object position in clipping coordinates
     LandClipScope lcDraw(true);
-    Animate(forceLOD);
+    // GPU skinning applies only where Shape::Draw takes the vertex-buffer path.
+    const bool skinnable = GEngine->GetTL() && EnableHWTLState && sShape->GetVertexBuffer() &&
+                           (clipFlags & ClipUser0) == 0 && ((sShape->Special() | GetObjSpecial()) & OnSurface) == 0 &&
+                           !GEngine->InstancedRunActive();
+    const bool skinned = AnimateForDraw(forceLOD, skinnable);
 
     if (clipFlags)
     {
@@ -1083,12 +1087,20 @@ void Object::Draw(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         }
         else
         {
+            if (skinned)
+            {
+                ArmSkinning(forceLOD);
+            }
             sShape->Draw(this, lights, clipFlags, special, pos.Transform(), invTransform);
+            if (skinned)
+            {
+                GEngine->ClearSkinning();
+            }
         }
 
         GScene->SetConstantFog(-1);
     }
-    Deanimate(forceLOD);
+    DeanimateForDraw(forceLOD, skinned);
 }
 
 int Object::GetProxyComplexity(int level, const FrameBase& pos, float dist2) const

@@ -464,6 +464,70 @@ GameValue TriPerfVertexRefills(const GameState* /*state*/)
     return GameValue(perf.FrameCount() == 0 ? -1.0f : perf.AvgVertexRefills());
 }
 
+/// triObjectPointUV [object, "selection"] - screen position [u, v] (0..1,
+/// top-left origin) of the first point of a memory-LOD selection, posed by the
+/// object's animation on the CPU; [-1, -1] when missing or behind the camera.
+GameValue TriObjectPointUV(const GameState* /*state*/, GameValuePar arg)
+{
+    GameArrayType result;
+    result.Add(-1.0f);
+    result.Add(-1.0f);
+    if (arg.GetType() != GameArray || !GScene || !GEngine)
+        return GameValue(result);
+    const GameArrayType& a = arg;
+    if (a.Size() < 2 || a[1].GetType() != GameString)
+        return GameValue(result);
+    Object* obj = GetObject(a[0]);
+    if (!obj || !obj->GetShape())
+        return GameValue(result);
+    LODShape* lShape = obj->GetShape();
+    const int memory = lShape->FindMemoryLevel();
+    if (memory < 0)
+        return GameValue(result);
+    const Shape* level = lShape->Level(memory);
+    const int selIndex = level->FindNamedSel(static_cast<RString>(a[1]));
+    if (selIndex < 0 || level->NamedSel(selIndex).Size() <= 0)
+        return GameValue(result);
+
+    const Vector3 world = obj->PositionModelToWorld(obj->AnimatePoint(memory, level->NamedSel(selIndex)[0]));
+    const Camera& camera = *GScene->GetCamera();
+    const Vector3 view = GScene->ScaledInvTransform() * world;
+    if (view.Z() <= camera.Near())
+        return GameValue(result);
+    Matrix4Val project = camera.Projection();
+    const float x = project(0, 2) + project(0, 0) * view.X() / view.Z();
+    const float y = project(1, 2) + project(1, 1) * view.Y() / view.Z();
+    result[0] = x / static_cast<float>(GEngine->Width());
+    result[1] = y / static_cast<float>(GEngine->Height());
+    return GameValue(result);
+}
+
+/// triPixelDiff [u, v, "R,G,B"] - largest channel difference between the
+/// back-buffer pixel at (u, v) and an earlier triSamplePixel result, or -1 on error.
+GameValue TriPixelDiff(const GameState* /*state*/, GameValuePar arg)
+{
+    if (!GEngine || arg.GetType() != GameArray)
+        return GameValue(-1.0f);
+    const GameArrayType& a = arg;
+    if (a.Size() < 3 || a[2].GetType() != GameString)
+        return GameValue(-1.0f);
+    const float u = static_cast<float>(static_cast<GameScalarType>(a[0]));
+    const float v = static_cast<float>(static_cast<GameScalarType>(a[1]));
+    int before[3] = {};
+    const RString sample = a[2];
+    if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f ||
+        sscanf(sample, "%d,%d,%d", &before[0], &before[1], &before[2]) != 3)
+        return GameValue(-1.0f);
+    uint8_t rgb[3] = {};
+    if (!GEngine->SamplePixel(static_cast<int>(u * (GEngine->Width() - 1)),
+                              static_cast<int>(v * (GEngine->Height() - 1)), rgb))
+        return GameValue(-1.0f);
+    int diff = 0;
+    for (int c = 0; c < 3; c++)
+        diff = std::max(diff, std::abs(static_cast<int>(rgb[c]) - before[c]));
+    return GameValue(static_cast<float>(diff));
+}
+
 /// triPerfReset — clear the frame-profiler ring (start a fresh measurement window).
 GameValue TriPerfReset(const GameState* /*state*/, GameValuePar /*arg*/)
 {

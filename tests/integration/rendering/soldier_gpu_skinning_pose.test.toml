@@ -1,0 +1,5 @@
+binary = "PoseidonGame"
+mission = "tests/integration/missions/gpu_skinning.Demo"
+timeout = 120
+assert_timeout = 30
+extra_args = ["--width", "640", "--height", "480"]

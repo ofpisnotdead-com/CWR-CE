@@ -293,6 +293,14 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	virtual void Animate( int level );
 	virtual void Deanimate( int level );
 
+	// Draw-path animation. With `skinnable` (the level draws from a vertex
+	// buffer) an object may skin on the GPU instead: it then returns true,
+	// leaves the shape's vertices alone and arms its palette in ArmSkinning
+	// right before the shape draw.
+	virtual bool AnimateForDraw( int level, bool skinnable ) {Animate(level); return false;}
+	virtual void ArmSkinning( int level ) {}
+	virtual void DeanimateForDraw( int level, bool skinned ) {Deanimate(level);}
+
 protected:
 	// Snap ClipLand vertices onto the landscape surface, or restore them.
 	void ApplyLandClip( int level );
