@@ -88,6 +88,7 @@ namespace Poseidon
 {
 extern int gPerfDrawCalls;
 extern int gPerfStreamUploads;
+extern int gPerfVertexRefills;
 } // namespace Poseidon
 
 // Time acceleration limits (PageUp/PageDown in-game)
@@ -1738,9 +1739,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
     }
 
     perf.Mark(Dev::FrameProfiler::PhaseSwap);
-    perf.EndFrame(Poseidon::gPerfDrawCalls, Poseidon::gPerfStreamUploads);
+    perf.EndFrame(Poseidon::gPerfDrawCalls, Poseidon::gPerfStreamUploads, Poseidon::gPerfVertexRefills);
     Poseidon::gPerfDrawCalls = 0;
     Poseidon::gPerfStreamUploads = 0;
+    Poseidon::gPerfVertexRefills = 0;
 
 #if _ENABLE_CHEATS
     static bool disableVis = false;

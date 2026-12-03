@@ -456,6 +456,14 @@ GameValue TriPerfStreamUploads(const GameState* /*state*/)
     return GameValue(perf.FrameCount() == 0 ? -1.0f : perf.AvgStreamUploads());
 }
 
+/// triPerfVertexRefills - average vertices re-copied into existing vertex
+/// buffers per frame (CPU-animated meshes), or -1 before any frame was recorded.
+GameValue TriPerfVertexRefills(const GameState* /*state*/)
+{
+    const Dev::FrameProfiler& perf = Dev::GFrameProfiler();
+    return GameValue(perf.FrameCount() == 0 ? -1.0f : perf.AvgVertexRefills());
+}
+
 /// triPerfReset — clear the frame-profiler ring (start a fresh measurement window).
 GameValue TriPerfReset(const GameState* /*state*/, GameValuePar /*arg*/)
 {

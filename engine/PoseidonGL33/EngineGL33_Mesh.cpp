@@ -101,13 +101,3 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
         UploadPSConstant(PSConstants::SlotConstColor, _psConstants.constColor);
     }
 }
-
-void EngineGL33::BeginMeshTL(const Shape& sMesh, int spec, bool dynamic)
-{
-    sMesh.GetVertexBuffer()->Update(sMesh, dynamic);
-}
-
-void EngineGL33::EndMeshTL(const Shape& sMesh)
-{
-    ClearLights();
-}

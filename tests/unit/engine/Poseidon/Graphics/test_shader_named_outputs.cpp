@@ -241,3 +241,23 @@ TEST_CASE("I-28 (Option E): every named intermediate is declared AND used in the
         REQUIRE(occurrences >= r.minOccurrences);
     }
 }
+
+TEST_CASE("Skinned mesh vertex shader links with the mesh pixel shaders", "[Graphics][Shaders][Skinning]")
+{
+    GlslangInit init;
+
+    const ShaderModule* vertex = FindModule("vsTransformSkinned");
+    REQUIRE(vertex != nullptr);
+    const std::string assembled = PreprocessShaderSource(vertex->source);
+    REQUIRE(assembled.find("uniform Skin") != std::string::npos);
+    REQUIRE(assembled.find("skinVertex(pos, normal, p, n)") != std::string::npos);
+    for (const char* name : {"psNormal", "psDetail", "psGrass"})
+    {
+        const ShaderModule* fragment = FindModule(name);
+        REQUIRE(fragment != nullptr);
+        CAPTURE(name);
+        const CompileOutcome outcome = LinkGLSL(*vertex, *fragment);
+        CAPTURE(outcome.info);
+        REQUIRE(outcome.success);
+    }
+}

@@ -51,6 +51,7 @@ class FrameProfiler
         float totalMs = 0.f;
         int drawCalls = 0;
         int streamUploads = 0;
+        int vertexRefills = 0;
     };
 
     struct PhaseStats
@@ -76,12 +77,13 @@ class FrameProfiler
         _lastMark = now;
     }
 
-    void EndFrame(int drawCalls, int streamUploads)
+    void EndFrame(int drawCalls, int streamUploads, int vertexRefills)
     {
         const TimePoint now = Clock::now();
         _current.totalMs = DurMs(_frameStart, now);
         _current.drawCalls = drawCalls;
         _current.streamUploads = streamUploads;
+        _current.vertexRefills = vertexRefills;
         _ring[_head] = _current;
         _head = (_head + 1) % kRingSize;
         if (_count < kRingSize)
@@ -124,6 +126,10 @@ class FrameProfiler
     float AvgStreamUploads() const
     {
         return Average([](const FrameRecord& r) { return r.streamUploads; });
+    }
+    float AvgVertexRefills() const
+    {
+        return Average([](const FrameRecord& r) { return r.vertexRefills; });
     }
 
     void Reset()

@@ -2,6 +2,7 @@
 
 #include <glad/gl.h>
 
+#include <Poseidon/Graphics/Core/SkinData.hpp>
 #include <Poseidon/Graphics/Core/TLVertex.hpp>
 #include <PoseidonGL33/EngineGL33.hpp> // SVertex
 
@@ -69,6 +70,20 @@ inline void SetupSVertexLayout()
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(SVertex, t0)));
     glEnableVertexAttribArray(3);
     glVertexAttribIPointer(3, 1, GL_UNSIGNED_BYTE, stride, reinterpret_cast<void*>(offsetof(SVertex, landClip)));
+}
+
+// vsTransformSkinned additionally reads the SkinVertex stream at locations
+// 4-6.  Caller must have the mesh VAO + the skin VBO bound to GL_ARRAY_BUFFER.
+inline void SetupSkinVertexLayout()
+{
+    const GLsizei stride = sizeof(SkinVertex);
+    glEnableVertexAttribArray(4);
+    glVertexAttribIPointer(4, 4, GL_UNSIGNED_BYTE, stride, reinterpret_cast<void*>(offsetof(SkinVertex, bone)));
+    glEnableVertexAttribArray(5);
+    glVertexAttribPointer(5, 4, GL_UNSIGNED_BYTE, GL_FALSE, stride,
+                          reinterpret_cast<void*>(offsetof(SkinVertex, weight)));
+    glEnableVertexAttribArray(6);
+    glVertexAttribIPointer(6, 1, GL_UNSIGNED_BYTE, stride, reinterpret_cast<void*>(offsetof(SkinVertex, faceGroups)));
 }
 
 } // namespace Poseidon::render::vao

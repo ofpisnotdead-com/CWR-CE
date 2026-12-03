@@ -3,6 +3,7 @@
 #include <PoseidonGL33/GL33BindCache.hpp>
 #include <PoseidonGL33/GL33LightIndices.hpp>
 #include <PoseidonGL33/GL33UniformRing.hpp>
+#include <Poseidon/Graphics/Core/SkinData.hpp>
 #include <PoseidonGL33/GL33UploadSnapshot.hpp>
 #include <PoseidonGL33/ShaderSources.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -117,6 +118,12 @@ static GLuint s_psUBO = 0;
 static Poseidon::GL33UniformRingCursor s_vsRing(kUniformRingSize, 256);
 static Poseidon::GL33UniformRingCursor s_psRing(kUniformRingSize, 256);
 
+// Skin (binding 5): skinFace[8] then skinBone[3 * SkinPaletteSlots] rows.
+static constexpr int kSkinFaceBytes = Poseidon::SkinFaceGroups * 16;
+static constexpr int kSkinBlockSize = kSkinFaceBytes + Poseidon::SkinPaletteSlots * sizeof(Poseidon::SkinBoneRows);
+static GLuint s_skinUBO = 0;
+static Poseidon::GL33UniformRingCursor s_skinRing(kUniformRingSize, 256);
+
 // Cached copy of s_worldUBO slot 0, used to dedupe matrix uploads
 static float s_worldSlot0[16] = {};
 static bool s_worldSlot0Valid = false;
@@ -187,6 +194,31 @@ void EngineGL33::FlushPSConstants()
     s_psUploadSnapshot.Record(s_psUBO, s_psShadow);
 }
 
+void EngineGL33::SetSkinning(const Poseidon::SkinBoneRows* palette, int count, const Vector3* faceOffsets)
+{
+    _skinArmed = false;
+    if (!s_skinUBO || count <= 0 || count > Poseidon::SkinPaletteSlots)
+        return;
+    float block[kSkinBlockSize / sizeof(float)];
+    for (int g = 0; g < Poseidon::SkinFaceGroups; g++)
+    {
+        block[g * 4 + 0] = faceOffsets[g].X();
+        block[g * 4 + 1] = faceOffsets[g].Y();
+        block[g * 4 + 2] = faceOffsets[g].Z();
+        block[g * 4 + 3] = 0;
+    }
+    const int boneBytes = count * static_cast<int>(sizeof(Poseidon::SkinBoneRows));
+    memcpy(block + kSkinFaceBytes / sizeof(float), palette, boneBytes);
+
+    const Poseidon::GL33UniformRingCursor::Slot slot = s_skinRing.Next(kSkinBlockSize);
+    GL33Bind::UniformBuffer(s_skinUBO);
+    if (slot.orphan)
+        glBufferData(GL_UNIFORM_BUFFER, kUniformRingSize, nullptr, GL_STREAM_DRAW);
+    glBufferSubData(GL_UNIFORM_BUFFER, slot.offset, kSkinFaceBytes + boneBytes, block);
+    glBindBufferRange(GL_UNIFORM_BUFFER, 5, s_skinUBO, slot.offset, kSkinBlockSize);
+    _skinArmed = true;
+}
+
 void EngineGL33::UploadPSConstant(int reg, const float* data)
 {
     memcpy(s_psShadow + reg * 4, data, 16);
@@ -196,6 +228,7 @@ void EngineGL33::UploadPSConstant(int reg, const float* data)
 // Compiled VS objects (GLuint shader IDs, reused across programs)
 static GLuint s_vsScreenObj = 0;
 static GLuint s_vsTransformObj = 0;
+static GLuint s_vsTransformSkinnedObj = 0;
 static GLuint s_vsShadowObj = 0;
 static GLuint s_vsTerrainObj = 0;
 static GLuint s_vsWaterInstObj = 0;
@@ -204,6 +237,7 @@ void EngineGL33::InitVertexShaders()
 {
     s_vsScreenObj = CompileGLShader(GL_VERTEX_SHADER, "vsScreen");
     s_vsTransformObj = CompileGLShader(GL_VERTEX_SHADER, "vsTransform");
+    s_vsTransformSkinnedObj = CompileGLShader(GL_VERTEX_SHADER, "vsTransformSkinned");
     s_vsShadowObj = CompileGLShader(GL_VERTEX_SHADER, "vsShadow");
     s_vsTerrainObj = CompileGLShader(GL_VERTEX_SHADER, "vsTerrain");
     s_vsWaterInstObj = CompileGLShader(GL_VERTEX_SHADER, "vsWaterInst");
@@ -234,6 +268,11 @@ void EngineGL33::InitVertexShaders()
     glBufferData(GL_UNIFORM_BUFFER, sizeof(s_localLights), nullptr, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, 4, s_localLightsUBO);
 
+    glGenBuffers(1, &s_skinUBO);
+    s_skinRing = Poseidon::GL33UniformRingCursor(kUniformRingSize, UniformOffsetAlignment());
+    _skinArmed = false;
+    _skinDraw = false;
+
     _vertexShaderSel = VSNone;
 }
 
@@ -248,6 +287,11 @@ void EngineGL33::DeinitVertexShaders()
     {
         glDeleteShader(s_vsTransformObj);
         s_vsTransformObj = 0;
+    }
+    if (s_vsTransformSkinnedObj)
+    {
+        glDeleteShader(s_vsTransformSkinnedObj);
+        s_vsTransformSkinnedObj = 0;
     }
     if (s_vsShadowObj)
     {
@@ -283,6 +327,11 @@ void EngineGL33::DeinitVertexShaders()
     {
         glDeleteBuffers(1, &s_localLightsUBO);
         s_localLightsUBO = 0;
+    }
+    if (s_skinUBO)
+    {
+        glDeleteBuffers(1, &s_skinUBO);
+        s_skinUBO = 0;
     }
     GL33Bind::Invalidate();
 }
@@ -1055,6 +1104,9 @@ void EngineGL33::InitPixelShaders()
         GLuint liBlock = glGetUniformBlockIndex(prog, "LightIndices");
         if (liBlock != GL_INVALID_INDEX)
             glUniformBlockBinding(prog, liBlock, 3);
+        GLuint skinBlock = glGetUniformBlockIndex(prog, "Skin");
+        if (skinBlock != GL_INVALID_INDEX)
+            glUniformBlockBinding(prog, skinBlock, 5);
         GLuint vsBlock = glGetUniformBlockIndex(prog, "VSConstants");
         GLuint psBlock = glGetUniformBlockIndex(prog, "PSConstants");
         if (vsBlock != GL_INVALID_INDEX)
@@ -1090,7 +1142,8 @@ void EngineGL33::InitPixelShaders()
     };
 
     // Build combined programs: one per (vs x specular x mode x shader) = 2*2*2*5 = 40
-    GLuint vsObjs[NVertexShaders] = {s_vsScreenObj, s_vsTransformObj, s_vsShadowObj, s_vsTerrainObj, s_vsWaterInstObj};
+    GLuint vsObjs[NVertexShaders] = {s_vsScreenObj,  s_vsTransformObj, s_vsShadowObj,
+                                     s_vsTerrainObj, s_vsWaterInstObj, s_vsTransformSkinnedObj};
     for (int v = 0; v < NVertexShaders; v++)
     {
         if (!vsObjs[v])
