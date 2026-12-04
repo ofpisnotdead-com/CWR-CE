@@ -169,6 +169,23 @@ GameValue TriMouseDelta(const GameState* /*state*/, GameValuePar arg)
     return GameValue("OK");
 }
 
+/// triSetAimDeadZone [mode, deg] - set the infantry aim dead zone (0 Original,
+/// 1 Off, 2 Custom) and its Custom half-width in degrees, as the Mouse page does.
+GameValue TriSetAimDeadZone(const GameState* /*state*/, GameValuePar arg)
+{
+    if (arg.GetType() != GameArray)
+        return GameValue("FAIL:expected_array");
+    const GameArrayType& a = arg;
+    if (a.Size() < 2)
+        return GameValue("FAIL:need_mode_deg");
+    MouseTuning& tuning = InputSubsystem::Instance().GetMouseTuning();
+    tuning.aimDeadZoneMode = (int)(GameScalarType)a[0];
+    tuning.aimDeadZoneDeg = (int)(GameScalarType)a[1];
+    tuning.Normalize();
+    LOG_INFO(Core, "[tri] triSetAimDeadZone mode={} deg={}", tuning.aimDeadZoneMode, tuning.aimDeadZoneDeg);
+    return GameValue("OK");
+}
+
 /// triCursorScroll <delta> — push a synthetic mouse-wheel delta into the
 /// input subsystem.  Positive delta = wheel up (scroll content upward to
 /// reveal earlier items), negative = wheel down (scroll downward to

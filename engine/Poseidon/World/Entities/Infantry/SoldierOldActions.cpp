@@ -109,23 +109,25 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
     AIUnit* unit = Brain();
     auto& input = InputSubsystem::Instance();
     float turnWanted = 0;
+    float minGunTurn, maxGunTurn;
+    PlayerGunTurnLimits(minGunTurn, maxGunTurn);
     if (!_isDead)
     {
         bool internalCamera = IsGunner(GWorld->GetCameraType()) && GWorld->CameraOn() == this;
         if (internalCamera && input.IsMouseTurnActive() && !input.IsLookAroundEnabled())
         {
             _turnWanted = 0;
-            if (_gunYRotWanted < Type()->_minGunTurn)
+            if (_gunYRotWanted < minGunTurn)
             {
                 // force turn right
-                _turnToDo = Type()->_minGunTurn - _gunYRotWanted;
-                _gunYRotWanted = Type()->_minGunTurn;
+                _turnToDo = minGunTurn - _gunYRotWanted;
+                _gunYRotWanted = minGunTurn;
             }
-            else if (_gunYRotWanted > Type()->_maxGunTurn)
+            else if (_gunYRotWanted > maxGunTurn)
             {
                 // force turn left
-                _turnToDo = Type()->_maxGunTurn - _gunYRotWanted;
-                _gunYRotWanted = Type()->_maxGunTurn;
+                _turnToDo = maxGunTurn - _gunYRotWanted;
+                _gunYRotWanted = maxGunTurn;
             }
         }
         else
@@ -138,7 +140,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             }
             else
             {
-                saturate(_gunYRotWanted, Type()->_minGunTurn, Type()->_maxGunTurn);
+                saturate(_gunYRotWanted, minGunTurn, maxGunTurn);
             }
         }
     }
@@ -181,7 +183,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         }
         else
         {
-            saturate(_gunYRotWanted, Type()->_minGunTurn, Type()->_maxGunTurn);
+            saturate(_gunYRotWanted, minGunTurn, maxGunTurn);
         }
 
         saturate(_turnWanted, -3, +3);

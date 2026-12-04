@@ -321,3 +321,67 @@ TEST_CASE("MouseConfig: Normalize clamps tuning fields and the extended sensitiv
     CHECK(e.sensitivityX == Catch::Approx(2.7f));
     CHECK(e.sensitivityY == Catch::Approx(0.05f));
 }
+
+TEST_CASE("MouseConfig: aim dead zone defaults to Original at 5 degrees", "[Settings][MouseConfig]")
+{
+    MouseConfig c;
+    CHECK(c.aimDeadZoneMode == static_cast<int>(Poseidon::AimDeadZoneMode::Original));
+    CHECK(c.aimDeadZoneDeg == 5);
+}
+
+TEST_CASE("MouseConfig: aim dead zone round-trips through Save and Load", "[Settings][MouseConfig]")
+{
+    const std::string path = TmpPath("aim_dead_zone.cfg");
+    std::filesystem::remove(path);
+
+    MouseConfig src;
+    src.aimDeadZoneMode = static_cast<int>(Poseidon::AimDeadZoneMode::Custom);
+    src.aimDeadZoneDeg = 17;
+    REQUIRE(src.Save(path));
+
+    MouseConfig dst;
+    REQUIRE(dst.Load(path));
+    CHECK(dst.aimDeadZoneMode == static_cast<int>(Poseidon::AimDeadZoneMode::Custom));
+    CHECK(dst.aimDeadZoneDeg == 17);
+
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("MouseConfig: a v2 file without aim dead zone keys loads as Original", "[Settings][MouseConfig]")
+{
+    const std::string path = TmpPath("v2_no_aim.cfg");
+    std::filesystem::remove(path);
+    {
+        ParamFile cfg;
+        cfg.Add("version", 2);
+        cfg.Add("sensitivityX", 1.2f);
+        cfg.Add("lookSensX", 1.2f);
+        cfg.Save(RString(path.c_str()));
+    }
+
+    MouseConfig dst;
+    REQUIRE(dst.Load(path));
+    CHECK(dst.version == MouseConfig::kCurrentVersion);
+    CHECK(dst.aimDeadZoneMode == static_cast<int>(Poseidon::AimDeadZoneMode::Original));
+    CHECK(dst.aimDeadZoneDeg == 5);
+    CHECK(dst.sensitivityX == Catch::Approx(1.2f));
+
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("MouseConfig: Normalize clamps the aim dead zone mode and degrees", "[Settings][MouseConfig]")
+{
+    MouseConfig c;
+    c.aimDeadZoneMode = 9;
+    c.aimDeadZoneDeg = 45;
+    REQUIRE(c.Normalize());
+    CHECK(c.aimDeadZoneMode == static_cast<int>(Poseidon::AimDeadZoneMode::Custom));
+    CHECK(c.aimDeadZoneDeg == 30);
+
+    MouseConfig low;
+    low.aimDeadZoneMode = -1;
+    low.aimDeadZoneDeg = 0;
+    REQUIRE(low.Normalize());
+    CHECK(low.aimDeadZoneMode == static_cast<int>(Poseidon::AimDeadZoneMode::Original));
+    CHECK(low.aimDeadZoneDeg == 1);
+}

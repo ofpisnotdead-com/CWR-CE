@@ -40,7 +40,7 @@ public:
 	enum : int {
 		kVisibleSlots   = 9,
 		kInnerChars     = 16,    // stepper value cell width in chars; also the wide binding primary cell
-		kLabelInnerChars = 18,   // left label column width in chars
+		kLabelInnerChars = 17,   // left label column width in chars
 		kBindingLabelInnerChars = 11, // narrower left label width when bindings show chevrons
 		kBindingAltInnerChars = 6, // narrow right-hand binding cell (fits ~"Delete" before it clips)
 		// Matches the hint control's visible glyph budget.  Keep close to
@@ -90,7 +90,7 @@ public:
 
 	// Per-row shape descriptor.  count encoding:
 	//   > 0 — stepper/toggle, options[] has count strings to cycle
-	//   -1 — slider, value is rowValueIdx as 0..100 percent
+	//   -1 - slider, value spans Provider::SliderRangeFor (0..100 percent by default)
 	//   -2 — read-only meter (VU); Provider::TickMeter feeds the bar
 	struct RowDef
 	{
@@ -98,6 +98,17 @@ public:
 		const char* const* options;
 		int count;
 	};
+
+	struct SliderRange
+	{
+		int min = 0;
+		int max = 100;
+		int step = 5;
+	};
+	// Value under the track position u (0..1), snapped to the range's steps.
+	static int SliderValueAt(float u, SliderRange range);
+	// Fill fraction of the track for value, as 0..100.
+	static int SliderFillPercent(int value, SliderRange range);
 
 	// Row kind drives the slot renderer + keyboard model:
 	//   Stepper/Boolean/Slider/Meter — value-bearing, focusable, derived from
@@ -166,6 +177,7 @@ public:
         virtual const char* BindingPrimary(int /*row*/) const { return ""; }
         virtual const char* BindingAlt    (int /*row*/) const { return ""; }
         virtual const char* SliderValueText(int /*row*/) const { return nullptr; }
+        virtual SliderRange SliderRangeFor(int /*row*/) const { return {}; }
         virtual bool BindingUsesChevronUi(int /*row*/) const { return false; }
 
         // Invoked when the user activates a Binding row's primary
@@ -254,6 +266,8 @@ public:
 		    { return IsCloseRow(row) ? "" : m_base.BindingAlt(row); }
 		const char* SliderValueText(int row) const override
 		    { return IsCloseRow(row) ? nullptr : m_base.SliderValueText(row); }
+		SliderRange SliderRangeFor(int row) const override
+		    { return IsCloseRow(row) ? SliderRange{} : m_base.SliderRangeFor(row); }
 		void OnBindingClicked(int row, int slot, Display& host) override
 		    { if (!IsCloseRow(row)) m_base.OnBindingClicked(row, slot, host); }
 		void OnBindingCleared(int row, int slot) override

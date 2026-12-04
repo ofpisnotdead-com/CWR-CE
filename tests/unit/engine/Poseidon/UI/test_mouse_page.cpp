@@ -28,6 +28,8 @@ class MouseStateSnapshot
         sy = sub.GetMouseSensitivityY();
         norm = sub.GetMouseTuning().dpiNormalize;
         dpi = sub.GetMouseTuning().mouseDpi;
+        aimMode = sub.GetMouseTuning().aimDeadZoneMode;
+        aimDeg = sub.GetMouseTuning().aimDeadZoneDeg;
     }
     ~MouseStateSnapshot()
     {
@@ -38,6 +40,8 @@ class MouseStateSnapshot
         sub.SetMouseSensitivityY(sy);
         sub.GetMouseTuning().dpiNormalize = norm;
         sub.GetMouseTuning().mouseDpi = dpi;
+        sub.GetMouseTuning().aimDeadZoneMode = aimMode;
+        sub.GetMouseTuning().aimDeadZoneDeg = aimDeg;
     }
 
   private:
@@ -47,6 +51,8 @@ class MouseStateSnapshot
     float sy = 1.0f;
     bool norm = false;
     int dpi = 1600;
+    int aimMode = 0;
+    int aimDeg = 5;
 };
 
 // MousePage's provider is a private member type — re-create the same
@@ -78,12 +84,24 @@ void LoadMainMenuStringtable()
 }
 } // namespace
 
-TEST_CASE("MousePage: provider exposes 5 rows + close", "[UI][MousePage]")
+TEST_CASE("MousePage: provider exposes 6 rows + close, 7 with a Custom aim dead zone", "[UI][MousePage]")
 {
+    MouseStateSnapshot snap;
     TestableMousePage page;
     auto& p = page.Provider();
-    // 5 mouse rows (incl. Mouse DPI) + the auto-appended Close row.
-    CHECK(p.RowCount() == 6);
+    auto& t = InputSubsystem::Instance().GetMouseTuning();
+
+    t.aimDeadZoneMode = static_cast<int>(AimDeadZoneMode::Original);
+    CHECK(p.RowCount() == 7);
+    CHECK(p.RowKind(6) == OptionsScrollList::KindAction);
+
+    t.aimDeadZoneMode = static_cast<int>(AimDeadZoneMode::Off);
+    CHECK(p.RowCount() == 7);
+
+    t.aimDeadZoneMode = static_cast<int>(AimDeadZoneMode::Custom);
+    CHECK(p.RowCount() == 8);
+    CHECK(p.RowKind(6) == OptionsScrollList::KindSlider);
+    CHECK(p.RowKind(7) == OptionsScrollList::KindAction);
 }
 
 TEST_CASE("MousePage: row labels match the resource bundle expectations", "[UI][MousePage]")
@@ -92,7 +110,7 @@ TEST_CASE("MousePage: row labels match the resource bundle expectations", "[UI][
 
     TestableMousePage page;
     auto& p = page.Provider();
-    CHECK(std::string(page.TitleText()) == "Mouse");
+    CHECK(std::string(page.TitleText()) == "Mouse & Aim");
     CHECK(std::string(p.RowLabel(0)) == "Y-axis inversion");
     CHECK(std::string(p.RowLabel(1)) == "Mouse buttons swap");
     CHECK(std::string(p.RowLabel(2)) == "Mouse sensitivity X");
@@ -115,8 +133,10 @@ TEST_CASE("MousePage: row descriptions are non-empty for every settable row", "[
     CHECK(std::string(p.RowDescription(3)) == "Vertical mouse sensitivity. Range 0.5x to 2.0x.");
 }
 
-TEST_CASE("MousePage: kind is Stepper for toggles, Slider for sensitivities, Action for close", "[UI][MousePage]")
+TEST_CASE("MousePage: kind is Stepper for toggles, Slider for sensitivities", "[UI][MousePage]")
 {
+    MouseStateSnapshot snap;
+    InputSubsystem::Instance().GetMouseTuning().aimDeadZoneMode = static_cast<int>(AimDeadZoneMode::Original);
     TestableMousePage page;
     auto& p = page.Provider();
     // Default Provider::RowKind infers from RowFor().count: >0 = Stepper, -1 = Slider.
@@ -125,7 +145,7 @@ TEST_CASE("MousePage: kind is Stepper for toggles, Slider for sensitivities, Act
     CHECK(p.RowKind(2) == OptionsScrollList::KindSlider);  // Sensitivity X
     CHECK(p.RowKind(3) == OptionsScrollList::KindSlider);  // Sensitivity Y
     CHECK(p.RowKind(4) == OptionsScrollList::KindStepper); // Mouse DPI (preset select)
-    CHECK(p.RowKind(5) == OptionsScrollList::KindAction);  // Close
+    CHECK(p.RowKind(5) == OptionsScrollList::KindStepper); // Aim dead zone mode
 }
 
 TEST_CASE("MousePage: toggle rows round-trip through the InputSubsystem", "[UI][MousePage]")
@@ -269,4 +289,69 @@ TEST_CASE("MousePage: sensitivity helpers clamp the supported 0.5x..2.0x range",
     CHECK(MousePage::PercentToSensitivity(50) == 1.25f);
     CHECK(MousePage::PercentToSensitivity(100) == 2.0f);
     CHECK(MousePage::PercentToSensitivity(120) == 2.0f);
+}
+
+TEST_CASE("MousePage: aim dead zone rows have English fallbacks", "[UI][MousePage]")
+{
+    MouseStateSnapshot snap;
+    InputSubsystem::Instance().GetMouseTuning().aimDeadZoneMode = static_cast<int>(AimDeadZoneMode::Custom);
+    TestableMousePage page;
+    auto& p = page.Provider();
+    CHECK(std::string(p.RowLabel(5)) == "Aim dead zone");
+    CHECK(std::string(p.RowLabel(6)) == "Aim dead zone size");
+    CHECK_FALSE(std::string(p.RowDescription(5)).empty());
+    CHECK_FALSE(std::string(p.RowDescription(6)).empty());
+
+    const auto def = p.RowFor(5);
+    REQUIRE(def.count == 3);
+    CHECK(std::string(def.options[0]) == "Original");
+    CHECK(std::string(def.options[1]) == "Off");
+    CHECK(std::string(def.options[2]) == "Custom");
+}
+
+TEST_CASE("MousePage: aim dead zone rows round-trip through the tuning", "[UI][MousePage]")
+{
+    MouseStateSnapshot snap;
+    TestableMousePage page;
+    auto& p = page.Provider();
+    auto& t = InputSubsystem::Instance().GetMouseTuning();
+
+    p.SetRowValue(5, static_cast<int>(AimDeadZoneMode::Custom));
+    CHECK(t.aimDeadZoneMode == static_cast<int>(AimDeadZoneMode::Custom));
+    CHECK(p.RowValue(5) == static_cast<int>(AimDeadZoneMode::Custom));
+
+    p.SetRowValue(6, 17);
+    CHECK(t.aimDeadZoneDeg == 17);
+    CHECK(p.RowValue(6) == 17);
+    CHECK(std::string(p.SliderValueText(6)) == "17 deg");
+
+    p.SetRowValue(6, 99);
+    CHECK(t.aimDeadZoneDeg == kAimDeadZoneMaxDeg);
+    p.SetRowValue(6, 0);
+    CHECK(t.aimDeadZoneDeg == kAimDeadZoneMinDeg);
+
+    p.SetRowValue(5, 3);
+    CHECK(t.aimDeadZoneMode == static_cast<int>(AimDeadZoneMode::Custom));
+
+    p.SetRowValue(5, static_cast<int>(AimDeadZoneMode::Off));
+    CHECK(t.aimDeadZoneMode == static_cast<int>(AimDeadZoneMode::Off));
+    CHECK(t.aimDeadZoneDeg == kAimDeadZoneMinDeg);
+}
+
+TEST_CASE("MousePage: aim dead zone size slider steps by one degree from 1 to 30", "[UI][MousePage]")
+{
+    MouseStateSnapshot snap;
+    InputSubsystem::Instance().GetMouseTuning().aimDeadZoneMode = static_cast<int>(AimDeadZoneMode::Custom);
+    TestableMousePage page;
+    auto& p = page.Provider();
+
+    const auto range = p.SliderRangeFor(6);
+    CHECK(range.min == 1);
+    CHECK(range.max == 30);
+    CHECK(range.step == 1);
+
+    const auto sensitivity = p.SliderRangeFor(2);
+    CHECK(sensitivity.min == 0);
+    CHECK(sensitivity.max == 100);
+    CHECK(sensitivity.step == 5);
 }

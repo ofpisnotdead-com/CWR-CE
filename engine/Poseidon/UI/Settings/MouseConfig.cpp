@@ -57,6 +57,8 @@ bool MouseConfig::Normalize()
     clampF(smoothing, 0.0f, 0.95f);
     clampF(accelExponent, 1.0f, 2.0f);
     clampF(menuCursorScale, 0.1f, 4.0f);
+    clampI(aimDeadZoneMode, 0, kAimDeadZoneModeCount - 1);
+    clampI(aimDeadZoneDeg, kAimDeadZoneMinDeg, kAimDeadZoneMaxDeg);
 
     return changed;
 }
@@ -110,6 +112,11 @@ bool MouseConfig::Load(const std::string& path)
             menuCursorScale = (float)*e;
         if (auto* e = cfg.FindEntry("extendedRange"))
             extendedRange = (bool)*e;
+        if (auto* e = cfg.FindEntry("aimDeadZoneMode"))
+            aimDeadZoneMode = (int)*e;
+        if (auto* e = cfg.FindEntry("aimDeadZoneDeg"))
+            aimDeadZoneDeg = (int)*e;
+        version = kCurrentVersion;
     }
     else
     {
@@ -149,6 +156,8 @@ bool MouseConfig::Save(const std::string& path) const
     cfg.Add("accelExponent", accelExponent);
     cfg.Add("menuCursorScale", menuCursorScale);
     cfg.Add("extendedRange", extendedRange);
+    cfg.Add("aimDeadZoneMode", aimDeadZoneMode);
+    cfg.Add("aimDeadZoneDeg", aimDeadZoneDeg);
 
     return WriteSettingsFile(path, cfg);
 }

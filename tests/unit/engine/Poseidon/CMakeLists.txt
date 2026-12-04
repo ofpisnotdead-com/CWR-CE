@@ -368,6 +368,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     Input/test_input_integration.cpp
     Input/test_controller_ui_layout.cpp
     Input/test_response_curve.cpp
+    Input/test_aim_dead_zone.cpp
     Input/test_combo_detector.cpp
     Input/test_viewer_controller.cpp
     Input/test_viewer_controls_apply.cpp

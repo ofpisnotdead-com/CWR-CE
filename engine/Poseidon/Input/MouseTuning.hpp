@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Poseidon/Input/AimDeadZone.hpp>
+
 // Live, session mouse-feel knobs shared by MouseState (consumer),
 // InputSubsystem (load/save bridge to mouse.cfg) and the dev "Mouse" tab.
 // Every field defaults to classic behavior, so a default-constructed instance
@@ -32,6 +34,9 @@ struct MouseTuning
     float menuCursorScale = 1.0f; // menu cursor speed vs look; 1 = classic
 
     bool  extendedRange = false;  // widen sensitivity range (UI/clamp only, not the motion math)
+
+    int   aimDeadZoneMode = static_cast<int>(AimDeadZoneMode::Original);
+    int   aimDeadZoneDeg  = kAimDeadZoneDefaultDeg;
 
     // Factor applied to raw counts (1.0 unless normalization is on).
     float DpiFactor() const
@@ -71,6 +76,8 @@ struct MouseTuning
         clampF(smoothing, 0.0f, 0.95f);
         clampF(accelExponent, 1.0f, 2.0f);
         clampF(menuCursorScale, 0.1f, 4.0f);
+        clampI(aimDeadZoneMode, 0, kAimDeadZoneModeCount - 1);
+        clampI(aimDeadZoneDeg, kAimDeadZoneMinDeg, kAimDeadZoneMaxDeg);
         return changed;
     }
 };

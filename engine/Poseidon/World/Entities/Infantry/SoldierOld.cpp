@@ -952,6 +952,16 @@ bool Man::IsGunner(CameraType camType) const
 
 void Man::OverrideCursor(CameraType camType, Vector3& dir) const {}
 
+void Man::PlayerGunTurnLimits(float& minTurn, float& maxTurn) const
+{
+    const MouseTuning& tuning = InputSubsystem::Instance().GetMouseTuning();
+    const GunTurnRange range =
+        ResolvePlayerGunTurn(tuning.aimDeadZoneMode, tuning.aimDeadZoneDeg, {Type()->_minGunTurn, Type()->_maxGunTurn},
+                             {Type()->_minGunTurnAI, Type()->_maxGunTurnAI});
+    minTurn = range.min;
+    maxTurn = range.max;
+}
+
 void Man::LimitCursor(CameraType camType, Vector3& dir) const
 {
     if (!QIsManual())
@@ -976,9 +986,11 @@ void Man::LimitCursor(CameraType camType, Vector3& dir) const
     auto& input = InputSubsystem::Instance();
     if (!input.IsLookAroundEnabled())
     {
+        float minTurn, maxTurn;
+        PlayerGunTurnLimits(minTurn, maxTurn);
         float xRot = _gunXRotWanted;
         float yRot = _gunYRotWanted;
-        saturate(yRot, Type()->_minGunTurn, Type()->_maxGunTurn);
+        saturate(yRot, minTurn, maxTurn);
         saturate(xRot, Type()->_minGunElev, Type()->_maxGunElev);
         Vector3 relDir = (Matrix3(MRotationY, yRot) * Matrix3(MRotationX, -xRot).Direction());
         DirectionModelToWorld(dir, relDir);

@@ -345,6 +345,22 @@ const PackedColor kRowColorRed = PackedColor(Color(0.95f, 0.30f, 0.30f, 1.0f));
 const PackedColor kBindingSelectedColor = PackedColor(Color(0.85f, 0.78f, 0.50f, 1.0f));
 } // namespace
 
+int OptionsScrollList::SliderValueAt(float u, SliderRange range)
+{
+    if (range.step <= 0 || range.max <= range.min)
+        return range.min;
+    const int steps = (range.max - range.min) / range.step;
+    const int value = range.min + int(std::clamp(u, 0.0f, 1.0f) * steps + 0.5f) * range.step;
+    return std::clamp(value, range.min, range.max);
+}
+
+int OptionsScrollList::SliderFillPercent(int value, SliderRange range)
+{
+    if (range.max <= range.min)
+        return 0;
+    return std::clamp((value - range.min) * 100 / (range.max - range.min), 0, 100);
+}
+
 void OptionsScrollList::SetSliderBar(int fillIdc, int percent, float trackX, float trackY, float trackH,
                                      float trackWidth)
 {
@@ -595,7 +611,8 @@ void OptionsScrollList::RenderSlot(int slot, int logicalRow)
             snprintf(buf, sizeof(buf), "%3d%%", p);
             SetRowValue(idcValBar, buf);
         }
-        SetSliderBar(idcFill, p, 0.40f, SlotTrackY(slot), 0.018f, 0.40f);
+        SetSliderBar(idcFill, SliderFillPercent(p, m_provider.SliderRangeFor(logicalRow)), 0.40f, SlotTrackY(slot),
+                     0.018f, 0.40f);
         SetRowValue(idcValStep, "");
     }
     else if (isVU)
@@ -856,7 +873,8 @@ void OptionsScrollList::CycleFocusedRowValue(int direction)
     }
     else if (row.count == -1)
     {
-        m_provider.SetRowValue(m_rowFocus, std::clamp(curr + direction * 5, 0, 100));
+        const SliderRange range = m_provider.SliderRangeFor(m_rowFocus);
+        m_provider.SetRowValue(m_rowFocus, std::clamp(curr + direction * range.step, range.min, range.max));
     }
     else
     {
@@ -921,8 +939,7 @@ void OptionsScrollList::PollSliderDrag()
     float u = clk->GetU();
     if (u != u)
         return;
-    u = std::clamp(u, 0.0f, 1.0f);
-    int p = std::clamp(int(u * 20.0f + 0.5f) * 5, 0, 100);
+    int p = SliderValueAt(u, m_provider.SliderRangeFor(rowIdx));
     if (m_provider.RowValue(rowIdx) == p)
         return;
     m_rowFocus = rowIdx;
@@ -1338,7 +1355,7 @@ bool OptionsScrollList::OnButtonClicked(int idc)
             if (auto* clickCtrl = dynamic_cast<Control3D*>(m_notebook->GetCtrl(idc)))
             {
                 float u = clickCtrl->GetU();
-                int p = std::clamp(int(u * 20.0f + 0.5f) * 5, 0, 100);
+                int p = SliderValueAt(u, m_provider.SliderRangeFor(rowIdx));
                 m_provider.SetRowValue(rowIdx, p);
                 m_marqueeStartMs = GlobalTickCount();
                 RenderPage();
