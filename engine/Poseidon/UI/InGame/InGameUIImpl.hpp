@@ -437,7 +437,7 @@ private:
 
 	bool CheckJoin(AIGroup *grp);
 
-	void CreateAttackList(AIGroup *group, Menu *submenu, int cmdBase);
+	void CreateAttackList(AIGroup *group, Menu *submenu);
 
 	void ProcessMenu(const Camera &camera, EntityAI *vehicle);
 	void ProcessActions(AIUnit *unit);
