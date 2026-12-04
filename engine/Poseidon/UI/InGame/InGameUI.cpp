@@ -2286,6 +2286,22 @@ void InGameUI::IssueWatchAuto(AIGroup* grp)
     ClearSelectedUnits();
 }
 
+void InGameUI::SetVehicleTarget(Transport* transport, Target* target)
+{
+    if (transport->IsLocal())
+    {
+        transport->SendTarget(target);
+    }
+    else
+    {
+        RadioMessageVTarget msg(transport, target);
+        GetNetworkManager().SendRadioMessage(&msg);
+    }
+    _lockTarget = target;
+    _timeSendTarget = UITIME_MAX;
+    _lockAimValidUntil = Glob.uiTime - 60;
+}
+
 void InGameUI::SendFireReady(AIUnit* unit, bool ready)
 {
     if (!unit)

@@ -26,4 +26,11 @@ triAssertIncludes [triCommandMenuText, "T72"]
 triSendKey 31
 triSimFrames 5
 triAssertEq [triGetCommandMenuOpen, "0"]
+
+triSendKey 31
+triSimFrames 5
+triAssertEq [triGetCommandMenuOpen, "1"]
+triSendKey 30
+triSimFrames 5
+triAssertEq [triGetCommandMenuOpen, "0"]
 triEndTest

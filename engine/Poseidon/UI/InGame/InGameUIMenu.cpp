@@ -86,7 +86,7 @@ void InGameUI::CreateAttackList(AIGroup* group, Menu* submenu)
 {
     int nItem = 1;
 
-    submenu->AddItem(new MenuItem(LocalizeString(IDS_WATCH_AUTO), SDL_SCANCODE_1, "1", CMD_WATCH_AUTO));
+    submenu->AddItem(new MenuItem(LocalizeString(IDS_WATCH_AUTO), SDL_SCANCODE_1, "1", CMD_CLEAR_TARGET));
 
     bool friendly = false;
     RString menuName = submenu->_text;
@@ -860,7 +860,7 @@ void InGameUI::ProcessMenu(const Camera& camera, EntityAI* vehicle)
         for (int i = 0; i < _menuCurrent->_items.Size(); i++)
         {
             MenuItem* item = _menuCurrent->_items[i];
-            if (item->_cmd == CMD_SELECT_TARGET)
+            if (item->_cmd == CMD_SELECT_TARGET || item->_cmd == CMD_CLEAR_TARGET)
             {
                 item->_enable = notEmpty || vehicleCommander;
             }
@@ -896,26 +896,12 @@ void InGameUI::ProcessMenu(const Camera& camera, EntityAI* vehicle)
                     IssueWatchTarget(group, item->_param);
                     _visibleListTemp.Clear();
                 }
-                else
+                else if (vehicleCommander)
                 {
-                    if (vehicleCommander)
+                    Target* target = _visibleListTemp[item->_param];
+                    if (target)
                     {
-                        Target* target = _visibleListTemp[item->_param];
-                        if (target)
-                        {
-                            if (transport->IsLocal())
-                            {
-                                transport->SendTarget(target);
-                            }
-                            else
-                            {
-                                RadioMessageVTarget msg(transport, target);
-                                GetNetworkManager().SendRadioMessage(&msg);
-                            }
-                            _lockTarget = target;
-                            _timeSendTarget = UITIME_MAX;
-                            _lockAimValidUntil = Glob.uiTime - 60;
-                        }
+                        SetVehicleTarget(transport, target);
                     }
                 }
                 _visibleListTemp.Clear();
@@ -1149,6 +1135,17 @@ void InGameUI::ProcessMenu(const Camera& camera, EntityAI* vehicle)
                         break;
                     case CMD_WATCH_AUTO:
                         IssueWatchAuto(group);
+                        break;
+                    case CMD_CLEAR_TARGET:
+                        if (notEmpty)
+                        {
+                            IssueWatchAuto(group);
+                        }
+                        else if (vehicleCommander)
+                        {
+                            SetVehicleTarget(transport, nullptr);
+                        }
+                        _visibleListTemp.Clear();
                         break;
                     case CMD_ENGAGE:
                         IssueEngage(group);
