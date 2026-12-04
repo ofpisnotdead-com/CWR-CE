@@ -421,4 +421,37 @@ TEST_CASE("Evaluator - Operator registration persistence", "[evaluator][operator
     }
 }
 
+// ============================================================================
+// Test 11: One- and Two-Character Names
+// ============================================================================
+
+TEST_CASE("Evaluator - One- and two-character names", "[evaluator][operators][lookup]")
+{
+    EvaluatorFixture fixture;
+
+    SECTION("Two characters before one")
+    {
+        REQUIRE((bool)GGameState.Evaluate("1 != 2") == true);
+        REQUIRE((bool)GGameState.Evaluate("(3 >= 3) && (1 <= 2)") == true);
+        REQUIRE((float)GGameState.Evaluate("2 *- 3") == Catch::Approx(-6.0f));
+        REQUIRE((bool)GGameState.Evaluate("!!true") == true);
+        REQUIRE(GGameState.GetLastError() == EvalOK);
+    }
+
+    SECTION("Unknown names")
+    {
+        GGameState.Evaluate("1 +");
+        REQUIRE(GGameState.GetLastError() == EvalNum);
+        REQUIRE(GGameState.GetLastErrorPos() == 3);
+
+        GGameState.Evaluate("1 # 2");
+        REQUIRE(GGameState.GetLastError() == EvalOper);
+        REQUIRE(GGameState.GetLastErrorPos() == 2);
+
+        GGameState.Evaluate("1 <> 2");
+        REQUIRE(GGameState.GetLastError() == EvalNum);
+        REQUIRE(GGameState.GetLastErrorPos() == 3);
+    }
+}
+
 #pragma clang diagnostic pop
