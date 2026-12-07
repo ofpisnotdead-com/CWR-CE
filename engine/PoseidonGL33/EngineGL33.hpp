@@ -112,10 +112,11 @@ enum VertexShaderID
     VSShadow = 2, // unlit transform, shadow path
     VSTerrain = 3,
     VSWaterInst = 4,
-    NVertexShaders, // 5
+    VSTransformSkinned = 5, // VSTransform plus the skin stream and Skin block
+    NVertexShaders,         // 6
     VSNone = NVertexShaders
 };
-static_assert(NVertexShaders == 5, "vertex shader set changed");
+static_assert(NVertexShaders == 6, "vertex shader set changed");
 
 namespace VSConst
 {
@@ -876,6 +877,7 @@ class EngineGL33 : public Engine
         bool in3d = false;
         bool a2c = false;
         PipelineVertexInput vertexInput = PipelineVertexInput::ActivePass;
+        bool skinned = false;
         bool valid = false;
     } _lastApplied;
     PipelineVertexInput _pipelineVertexInput = PipelineVertexInput::ActivePass;
@@ -987,6 +989,30 @@ class EngineGL33 : public Engine
     void EndMeshTL(const Shape& sMesh) override;
     void DrawSectionTL(const Shape& sMesh, int beg, int end) override;
 
+    bool CanSkin() const override { return true; }
+    bool HasSkinStream(const Shape& sMesh, const void* source) const override;
+    bool AttachSkinStream(const Shape& sMesh, const Poseidon::SkinVertex* data, int count, const void* source) override;
+    void SetSkinning(const Poseidon::SkinBoneRows* palette, int count, const Vector3* faceOffsets) override;
+    void ClearSkinning() override { _skinArmed = false; }
+
+    void BeginObjectPassTimer() override;
+    void EndObjectPassTimer() override;
+    float ObjectPassGpuMs() const override { return _objectPassGpuMs; }
+
+  private:
+    // A palette is armed (SetSkinning .. ClearSkinning) and the current mesh
+    // (BeginMeshTL .. EndMeshTL) carries a skin stream to apply it to.
+    bool _skinArmed = false;
+    bool _skinDraw = false;
+
+    static constexpr int kObjectPassQueries = 4;
+    unsigned int _objectPassQueries[kObjectPassQueries] = {};
+    bool _objectPassPending[kObjectPassQueries] = {};
+    int _objectPassQuery = 0;
+    bool _objectPassActive = false;
+    float _objectPassGpuMs = -1.0f;
+
+  public:
     void InitGL();
     void ShutdownGL();
     void TextureDestroyed(Texture* tex) override;

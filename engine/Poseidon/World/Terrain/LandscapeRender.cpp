@@ -1775,7 +1775,9 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
     Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawLandGround);
     GEngine->EnableReorderQueues(true);
     // draw non-alpha objects
+    GEngine->BeginObjectPassTimer();
     scene.DrawObjectsAndShadowsPass1();
+    GEngine->EndObjectPassTimer();
     Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawLandObjects);
 
 #if LANDDRAW

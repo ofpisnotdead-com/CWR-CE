@@ -34,6 +34,10 @@ namespace Poseidon
 extern int gPerfDrawCalls;
 // Streamed queue-buffer uploads, counted and reset alongside gPerfDrawCalls.
 extern int gPerfStreamUploads;
+// Vertices re-copied into existing vertex buffers, counted and reset alongside gPerfDrawCalls.
+extern int gPerfVertexRefills;
+struct SkinVertex;
+struct SkinBoneRows;
 namespace render
 {
 namespace frame
@@ -551,6 +555,24 @@ class Engine : public IGraphicsEngine
     virtual void BeginMeshTL(const Shape& sMesh, int spec, bool dynamic = false) {} // convert all mesh vertices
     virtual void EndMeshTL(const Shape& sMesh) {}                                   // forget mesh
     virtual void DrawSectionTL(const Shape& sMesh, int beg, int end) {}
+
+    // GPU skinning: a level's vertex buffer carries a static skin stream built
+    // from one weight set (`source`). SetSkinning arms a bone palette and face
+    // offsets until ClearSkinning; mesh draws of levels with a stream use it.
+    virtual bool CanSkin() const { return false; }
+    virtual bool HasSkinStream(const Shape& sMesh, const void* source) const { return false; }
+    virtual bool AttachSkinStream(const Shape& sMesh, const SkinVertex* data, int count, const void* source)
+    {
+        return false;
+    }
+    virtual void SetSkinning(const SkinBoneRows* palette, int count, const Vector3* faceOffsets) {}
+    virtual void ClearSkinning() {}
+
+    // GPU time of the opaque object pass, read back a few frames late without
+    // stalling; ObjectPassGpuMs is -1 until a result is available.
+    virtual void BeginObjectPassTimer() {}
+    virtual void EndObjectPassTimer() {}
+    virtual float ObjectPassGpuMs() const { return -1.0f; }
 
     virtual int HowLongIdle() { return 0; }
     virtual size_t GetDrawItemCount() const { return 0; }
