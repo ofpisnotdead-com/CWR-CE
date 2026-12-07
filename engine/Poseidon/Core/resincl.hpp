@@ -137,7 +137,9 @@ CMD_RADIO_CUSTOM_6,
 CMD_RADIO_CUSTOM_7,
 CMD_RADIO_CUSTOM_8,
 CMD_RADIO_CUSTOM_9,
-CMD_RADIO_CUSTOM_0
+CMD_RADIO_CUSTOM_0,
+CMD_SELECT_TARGET,
+CMD_CLEAR_TARGET
 };
 
 #define	N_MOVE_DIR				8
@@ -155,7 +157,6 @@ CMD_RADIO_CUSTOM_0
 
 #define CMD_GETIN_TARGET	0x3000
 #define N_GETIN_POS				5
-#define CMD_WATCH_TARGET	0x5000
 #define CMD_ACTION_TARGET	0x10000// last range - for enable / disable optimization
 #define N_ACTIONS					0x100// max # of actions (except get in, get out)
 
