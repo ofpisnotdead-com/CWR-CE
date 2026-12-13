@@ -1628,11 +1628,11 @@ GameValue GameState::Vyhod() const
         }
         else
         {
-            RString name2(_e->_pos, 2);
+            const char name2[3] = {_e->_pos[0], _e->_pos[0] ? _e->_pos[1] : '\0', '\0'};
             functions = &_functions[name2];
             if (_functions.IsNull(*functions))
             {
-                RString name1(_e->_pos, 1);
+                const char name1[2] = {_e->_pos[0], '\0'};
                 functions = &_functions[name1];
             }
         }
@@ -1810,11 +1810,11 @@ GameValue GameState::Vyhod() const
                     }
                     else
                     {
-                        RString name2(_e->_pos, 2);
+                        const char name2[3] = {_e->_pos[0], _e->_pos[0] ? _e->_pos[1] : '\0', '\0'};
                         operators = &_operators[name2];
                         if (_operators.IsNull(*operators))
                         {
-                            RString name1(_e->_pos, 1);
+                            const char name1[2] = {_e->_pos[0], '\0'};
                             operators = &_operators[name1];
                         }
                     }
@@ -2373,21 +2373,21 @@ void GameState::Init()
     NewType("FOR_FROM", GameForFrom, CreateGameDataForFrom, DefaultInfoFunctions()->GetTypeName(GameForFrom));
     NewType("FOR_TO", GameForTo, CreateGameDataForTo, DefaultInfoFunctions()->GetTypeName(GameForTo));
 
-    _functions.Clear();
+    _functions.Init(1023);
     int unarySize = 0;
     const GameFunction* unaryArray = GetDefaultUnary(&unarySize);
     for (int i = 0; i < unarySize; i++)
     {
         NewFunction(unaryArray[i]);
     }
-    _operators.Clear();
+    _operators.Init(511);
     int binarySize = 0;
     const GameOperator* binaryArray = GetDefaultBinary(&binarySize);
     for (int i = 0; i < binarySize; i++)
     {
         NewOperator(binaryArray[i]);
     }
-    _nulars.Clear();
+    _nulars.Init(511);
     int nularSize = 0;
     const GameNular* nularArray = GetDefaultNular(&nularSize);
     for (int i = 0; i < nularSize; i++)
