@@ -2343,8 +2343,13 @@ void NetworkClient::EstimateBandwidth(int& nMsgMax, int& nBytesMax)
     }
     else
     {
-        int nMsg = 0;
-        int nBytes = 0;
+        int nMsg = 0, nBytes = 0, nMsgG = 0, nBytesG = 0;
+        _client->GetSendQueueInfo(nMsg, nBytes, nMsgG, nBytesG);
+        if (nMsgG > 0)
+        {
+            nMsg += nMsgG;
+            nBytes += nBytesG;
+        }
         /*
           #if _ENABLE_CHEATS
             if (outputDiags == 1 && nMsg > 0) snprintf(output, sizeof(output), "Waiting (%d, %d); ", nBytes, nMsg);

@@ -1589,7 +1589,16 @@ bool NetClient::SendRawMagic(int magic, BYTE* buffer, int bufferSize)
 
 void NetClient::GetSendQueueInfo(int& nMsg, int& nBytes, int& nMsgG, int& nBytesG)
 {
-    nMsg = nBytes = nMsgG = nBytesG = 0;
+    enterSnd();
+    if (channel && ackPlayer == CROK && !sessionTerminated)
+    {
+        channel->getOutputQueueStatistics(nMsg, nBytes, nMsgG, nBytesG);
+    }
+    else
+    {
+        nMsg = nBytes = nMsgG = nBytesG = 0;
+    }
+    leaveSnd();
 }
 
 bool NetClient::GetConnectionInfo(int& latencyMS, int& throughputBPS)
