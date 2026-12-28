@@ -250,6 +250,9 @@ extern int MaxSizeNonguaranteed;
 extern int MinBandwidth;
 // Limit (minimum) for bandwidth estimation on dedicated server
 extern int DSMinBandwidth;
+// Limit (minimum) for bandwidth estimation on dedicated server during mission transfer
+extern int DSMinTransferBandwidth;
+int GetDedicatedServerMinBandwidth(bool missionTransfer);
 // Limit (maximum) for bandwidth estimation
 extern int MaxBandwidth;
 // How many guarenteed message over current bandwith estimation

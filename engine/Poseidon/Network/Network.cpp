@@ -93,11 +93,17 @@ int DSMaxMsgSend = 128;
 int MaxSizeGuaranteed = 512;
 int MaxSizeNonguaranteed = 256;
 int MinBandwidth = 28800;
-int DSMinBandwidth = 8 * 1024 * 1024;
+int DSMinBandwidth = 131072;
+int DSMinTransferBandwidth = 8 * 1024 * 1024;
 int MaxBandwidth = INT_MAX;
 float MinErrorToSend = 0.01f;
 
 float ThrottleGuaranteed = 1.0f;
+
+int GetDedicatedServerMinBandwidth(bool missionTransfer)
+{
+    return missionTransfer ? DSMinTransferBandwidth : DSMinBandwidth;
+}
 
 // Check consistency of local objects
 #define CHECK_MSG 0

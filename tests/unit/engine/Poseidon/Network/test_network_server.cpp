@@ -156,7 +156,10 @@ TEST_CASE("Network constants are defined", "[network][networkServer]")
     REQUIRE(MAX_PLAYERS == 50);
     REQUIRE(LOCAL_PLAYER == 1);
     REQUIRE(TO_SERVER == 1);
-    REQUIRE(DSMinBandwidth == 8 * 1024 * 1024);
+    REQUIRE(DSMinBandwidth == 131072);
+    REQUIRE(DSMinTransferBandwidth == 8 * 1024 * 1024);
+    REQUIRE(GetDedicatedServerMinBandwidth(false) == 131072);
+    REQUIRE(GetDedicatedServerMinBandwidth(true) == 8 * 1024 * 1024);
 }
 
 TEST_CASE("GetMPMissionLookupDirectories includes a mod's MPMissions subfolders", "[network][mission]")

@@ -1705,7 +1705,7 @@ void NetworkServer::EstimateBandwidth(NetworkPlayerInfo& pInfo, int nPlayers, in
         if (IsDedicatedServer())
         {
             nMsgMax = DSMaxMsgSend;
-            minBandwidth = DSMinBandwidth;
+            minBandwidth = GetDedicatedServerMinBandwidth(!pInfo.missionFileValid);
         }
         else
         {
