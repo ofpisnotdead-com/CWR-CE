@@ -774,8 +774,7 @@ void NetPeerUDP::reconnect()
         leave();
         return;
     }
-    tmp = NetChannelBasic::par.rcvBufSize;
-    setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (char*)&tmp, sizeof(tmp));
+    ConfigureSocketReceiveBuffer(sock, NetChannelBasic::par.rcvBufSize);
     BOOL share = TRUE;
     setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, (char*)&share, sizeof(share));
     struct sockaddr_in local;

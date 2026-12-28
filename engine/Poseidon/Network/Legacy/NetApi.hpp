@@ -108,6 +108,8 @@ struct NetworkParams
 
 extern const NetworkParams defaultNetworkParams;
 
+unsigned ConfigureSocketReceiveBuffer(Poseidon::Foundation::SOCKET sock, unsigned requestedSize);
+
 // Net-channel: handles one peer-to-peer link [localIP:port]-[distantIP:port].
 class NetChannel : public Poseidon::Foundation::RefCountSafe
 {

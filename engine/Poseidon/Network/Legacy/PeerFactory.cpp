@@ -115,8 +115,7 @@ NetPeer* PeerChannelFactoryUDP::createPeer(NetPool* pool, BitMask* tryPorts)
         closesocket(s);
         return nullptr;
     }
-    tmp = NetChannelBasic::par.rcvBufSize;
-    setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)&tmp, sizeof(tmp));
+    ConfigureSocketReceiveBuffer(s, NetChannelBasic::par.rcvBufSize);
 #ifdef NET_LOG_CREATE_PEER
     unsigned maxMsgSize = 0;
     socklen_t dummy = 4;
