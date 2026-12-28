@@ -1,0 +1,15 @@
+profile 0
+
+  saturation 1024
+  maxPacket 500
+  portfolio 5 20
+
+  event 10
+    file 4000000
+  endEvent
+
+  event 80
+    fileU 4000000
+  endEvent
+
+endProfile

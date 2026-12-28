@@ -1,0 +1,7 @@
+profile 0
+
+  saturation 40
+  maxPacket 500
+  portfolio 5 30
+
+endProfile

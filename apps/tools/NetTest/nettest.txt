@@ -1,0 +1,173 @@
+    Program NETTEST:
+    ================
+    (29.12.2002, PE)
+
+nettest [-server|-client] [-nolog|-log <level>]
+        [-ip <ip-address>] [-port <port>] [-lport <local-port>]
+        [-profiles <profiles-file>] [-profile <K>] [-reply <L>]
+        [-fps <fps>]
+
+- na poradi parametru nezalezi
+- default mode: server
+- default log mode: 0
+- default ip: 127.0.0.1 (localhost)
+- default port: 12121, lport: 12121
+- default profile: 0 (client-profile), reply: 0 (reply-profile)
+- default fps: 10
+
+
+Server:
+-------
+
+Posloucha na danem portu a ceka, az se k nemu pripoji nejaky
+klient. S kazdym navaze spojeni a sitova komunikace se odehrava
+podle predem pripraveneho scenare = "profilu". Profily jsou
+ocislovany a jejich textovy popis se nacita parametrem "-profiles"
+(viz nize).
+Parametry "-profile" a "-reply" maji vyznam jen u klienta
+(viz nize).
+
+
+Klient:
+-------
+
+Pokousi se pripojit k danemu serveru (ip:port) a svoji komunikaci
+ridi zadanym profilem "-profile" (default: 0). Server je pozadan,
+aby na sve strane pouzil profil "-reply" (default: 0). Pokud ho
+server nezna, pouzije default = 0.
+
+
+Profil:
+-------
+
+Odesilani sitovych zprav se deje v davkovem rezimu jednou za
+"snimek" (default: 10 fps). Podle aktualniho stavu scenare (profilu)
+se urci, jaky maximalni sitovy provoz je vygenerovan, ten se pote
+sestavi z nahodnych zprav (nahodne velikosti). Lze zadavat portfolio
+zprav = pomer jednotlivych typu zprav (obycejne, garantovane,
+urgentni) i jejich entropie (minimalni .. same 0, maximalni .. uplne
+nahodna data).
+   Jednotlive zpravy obsahuji kontrolni polozky, podle kterych muze
+byt u prijemce kontrolovano jejich spravne doruceni apod. (viz nize).
+
+Profil obsahuje pocatecni nastaveni parametru provozu (saturation,
+entropy, maxPacket, portfolio, timeout) a pripadny seznam udalosti
+(event), ktere jsou automaticky vyvolany v zadanem case.
+   Udalost muze obsahovat:
+- jakoukoli zmenu parametru provozu
+- odeslani "souboru" s obycejnou prioritou (garantovane zpravy)
+- odeslani "souboru" s urgentni prioritou (garantovane urgentni
+  zpravy)
+- automaticke odpojeni klienta
+
+Textovy soubor obsahujici popis profilu se nacita prikazem
+"-profiles <profiles-file>". Syntax souboru:
+
+<profiles-file> ::= ( <profile> )*
+<profile>       ::= "profile" <int-number>
+                    ( <command> )*
+                    "endProfile"
+<command>       ::= <param-command> | <event>
+<param-command> ::= "saturation" { <int-number> | <float-number>"%" } |
+                    "entropy" <float-number> |
+                    "maxPacket" <int-number> |
+                    "portfolio" <float-number> <float-number> |
+                    "timeout" <int-number>
+<event>         ::= "event" <float-number>
+                    <event-body>
+                    "endEvent"
+<event-body>    ::= ( <param-command> )* |
+                    "file" <int-number> |
+                    "fileU" <int-number> |
+                    "disconnect"
+
+Vysvetlivky:
+  saturation: absolutni format je v kbps, relativni v procentech
+              odhadovane sirky vystupniho pasma (jak to vraci NetChannel)
+  entropy:    cislo mezi 0.0 (same nuly) a 1.0 (uplne nahodna data)
+  maxPacket:  brutto velikost sitoveho paketu v bytech
+  portfolio:  podil urgentnich a garantovanych zprav v procentech
+              (garantovane = ne urgentni). Zbytek do 100% se vyplni
+              obycejnymi zpravami
+  timeout:    odesilaci casovy limit v milisekundach (plati pouze
+              pro negarantovane zpravy)
+  event:      cas od pripojeni klienta v sekundach
+  file:       delka odeslaneho souboru v bytech (pouziji se garantovane
+              zpravy, soubor se preda nizsi vrstve NAJEDNOU)
+  fileU:      jako "file", jen se pouziji urgentni zpravy
+
+
+Kontroly:
+---------
+
+V kazde kategorii zprav se pouziva kontrola navaznosti sitovych paketu:
+kazdy paket ma na konci uvedeno nahodne vygenerovane cislo (epilog),
+ktere musi souhlasit s cislem odeslanym v nasledujicim paketu na zacatku
+(prolog). Protoze se u negarantovanych zprav nezarucuje doruceni ani poradi,
+kontroluje se shoda prologu s epilogem jen tehdy, kdyz nedojde k vypadku ani
+prehozeni zprav. Garantovane (a urgentni) zpravy jsou takto kontrolovany
+vzdy!
+
+
+Vypisy na obrazovku a do log-souboru:
+-------------------------------------
+
+Server: cca kazde 2 sekundy se vypise stavovy radek ve tvaru:
+
+  17( 1):   51i,   87o,RTT:   1,   4,rcv: 109, 0 [q,v]:
+   |  |      |      |         |    |        |  \- celkovy pocet spatnych zprav
+   |  |      |      |         |    |        \---- pocet prijatych zprav za sekundu
+   |  |      |      |         |    \--- maximalni ping (milisekundy)
+   |  |      |      |         \-------- minimalni ping (milisekundy)
+   |  |      |      \--- vystupni (vygenerovany) provoz v kbps
+   |  |      \---------- vstupni (prijaty) provoz v kbps
+   |  \--- aktualni pocet pripojenych klientu
+   \------ cas v sekundach od spusteni serveru
+
+Stiskem tlacitka 'v' lze prepinat "verbose" rezim, kde se navic
+ke kazdemu pripojenemu klientovi vypisuje radka ve tvaru:
+
+ c0.a8.00.01:12133:RTT:   0,BW:   54,   39,14124,19134,q:  2K,  0K
+      |        |          |        |     |     |     |     |    \- cekajici (@) VIM zpravy v KB
+      |        |          |        |     |     |     |     \------ cekajici (@) zpravy v KB
+      |        |          |        |     |     |     \--- odhad vystupni BW (#) podle PP ($)
+      |        |          |        |     |     \--------- odhad vstupni BW (#) podle PP ($)
+      |        |          |        |     \--------------- "good" BW (#) ... potvrzena BW
+      |        |          |        \--------------------- pouzitelna BW (#) (dle NetChannel)
+      |        |          \--- aktualni ping (milisekundy)
+      |        \--- port klienta (desitkove)
+      \------------ IP adresa klienta (hex)
+
+(@) interni fronty sitove vrstvy (udaje hlasene z objektu NetChannel)
+(#) BW = "band-width" = sirka pasma. Udava se v kbps
+($) PP = "packet-pair" technika (dvojice stejnych paketu odeslanych tesne po sobe)
+
+Klient: cca kazde 2 sekundy se vypise stavovy radek ve tvaru:
+
+ 6:   60i,   40o,RTT:   0,BW:   39,   33,14781,32328,rcv:  35, 0,q:  2K,  0K:
+ |     |      |         |        |     |     |     |        |  |     |    \- viz Server
+ |     |      |         |        |     |     |     |        |  |     \------ viz Server
+ |     |      |         |        |     |     |     |        |  \--- celkovy pocet spatnych zprav
+ |     |      |         |        |     |     |     |        \------ pocet prijatych zprav za sekundu
+ |     |      |         |        \-----+-----+-----+--- viz Server
+ |     |      |         \--- aktualni ping (milisekundy)
+ |     |      \--- vystupni (vygenerovany) provoz v kbps
+ |     \---------- vstupni (prijaty) provoz v kbps
+ \--- cas v sekundach od spusteni klienta
+
+
+Vsechny tyto vypisy se navic zapisuji do log-souboru s hlavickou
+"Console". Log-soubory obsahuji dalsi detailni informace: hlaseni
+o prijatych ping-paketech, o mereni technikou PP, o cisteni pameti
+(garbage-collector), pravidelne vypisy ve formatu shodnem s vypisem
+Alt + ; (viz FlashPoint developer verze), souhrn dat, se kterymi
+pracoval dispecer zprav "executeTo" (vyssi = aplikacni vrstva =>
+rozhodovani, kolik a jakych zprav poslat v kazdem "frame" do nizsi
+vrstvy na odeslani). To vse plati pro uroven "-log 1".
+   Pri zapnute urovni "-log 2" se navic vypisuji vsechna pozitivni
+potvrzeni o prijatych zpravach ("Received OK"). Log-soubor roste
+velmi rychle!
+   Naopak pri "-log 0" (default) se vynechavaji "executeTo" radky.
+
+Presny obsah log-souboru lze ovlivnit v sekci "#ifdef NET_TEST"
+v zdrojovem souboru "Es/Framework/logflags.hpp".
