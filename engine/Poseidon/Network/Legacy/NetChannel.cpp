@@ -6,6 +6,7 @@ using namespace Poseidon;
 #include <Poseidon/Network/WireBounds.hpp>
 #include <string.h>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
+#include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/Framework/PoTime.hpp>
 #include <Poseidon/Foundation/Memory/CheckMem.hpp>
 #include <Poseidon/Foundation/Threads/PoCritical.hpp>
@@ -84,7 +85,7 @@ const NetworkParams defaultNetworkParams = {
 
     1.1f, // winsockVersion
 
-    65535, // rcvBufSize
+    4 * 1024 * 1024, // rcvBufSize
 
     1490, // maxPacketSize
 
@@ -174,6 +175,38 @@ const NetworkParams defaultNetworkParams = {
 };
 
 NetworkParams NetChannelBasic::par = defaultNetworkParams;
+
+unsigned ConfigureSocketReceiveBuffer(Poseidon::Foundation::SOCKET sock, unsigned requestedSize)
+{
+    int requested = static_cast<int>(requestedSize);
+    if (setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (char*)&requested, sizeof(requested)) == SOCKET_ERROR)
+    {
+        LOG_WARN(Network, "UDP socket receive buffer: setsockopt({}) failed", requestedSize);
+        return 0;
+    }
+    int effective = 0;
+#ifdef _WIN32
+    int len = sizeof(effective);
+#else
+    socklen_t len = sizeof(effective);
+#endif
+    if (getsockopt(sock, SOL_SOCKET, SO_RCVBUF, (char*)&effective, &len) == SOCKET_ERROR)
+    {
+        LOG_WARN(Network, "UDP socket receive buffer: getsockopt failed after requesting {} bytes", requestedSize);
+        return 0;
+    }
+    if (static_cast<unsigned>(effective) < requestedSize)
+    {
+        LOG_WARN(Network, "UDP socket receive buffer capped: requested {} bytes, effective {} bytes", requestedSize,
+                 effective);
+    }
+    else
+    {
+        LOG_INFO(Network, "UDP socket receive buffer: requested {} bytes, effective {} bytes", requestedSize,
+                 effective);
+    }
+    return effective > 0 ? static_cast<unsigned>(effective) : 0;
+}
 
 // Packet sent in "dummy" messages, used now and then for packet-pair bandwidth estimation.
 struct BigAckPacket

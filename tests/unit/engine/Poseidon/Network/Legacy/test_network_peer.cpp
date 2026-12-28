@@ -6,7 +6,9 @@
 #include <netinet/in.h>
 #endif
 #ifndef _WIN32
+#include <fcntl.h>
 #include <sys/socket.h>
+#include <unistd.h>
 #endif
 #include <Poseidon/Foundation/Common/Global.hpp>
 #include <Poseidon/Foundation/Containers/Bitmask.hpp>
@@ -550,6 +552,47 @@ TEST_CASE("PeerFactory - Factory Pattern Compliance", "[network][factory][patter
         peer->Release();
         delete channel; // Channel was never registered, must manually delete
     }
+}
+
+TEST_CASE("NetPeer - UDP receive buffer holds a burst", "[network][peer][socket][buffer]")
+{
+    REQUIRE(defaultNetworkParams.rcvBufSize == 4u * 1024u * 1024u);
+#ifndef _WIN32
+    const int receiver = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    REQUIRE(receiver >= 0);
+    const unsigned effective = ConfigureSocketReceiveBuffer(receiver, defaultNetworkParams.rcvBufSize);
+    REQUIRE(effective > 131070u);
+
+    struct sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    REQUIRE(bind(receiver, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0);
+    socklen_t addrLen = sizeof(addr);
+    REQUIRE(getsockname(receiver, reinterpret_cast<struct sockaddr*>(&addr), &addrLen) == 0);
+
+    const int sender = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    REQUIRE(sender >= 0);
+    char payload[100] = {};
+    for (int i = 0; i < 200; ++i)
+    {
+        REQUIRE(sendto(sender, payload, sizeof(payload), 0, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) ==
+                static_cast<ssize_t>(sizeof(payload)));
+    }
+
+    const int flags = fcntl(receiver, F_GETFL, 0);
+    REQUIRE(flags >= 0);
+    REQUIRE(fcntl(receiver, F_SETFL, flags | O_NONBLOCK) == 0);
+    char buffer[2048];
+    int received = 0;
+    while (recvfrom(receiver, buffer, sizeof(buffer), 0, nullptr, nullptr) >= 0)
+    {
+        ++received;
+    }
+    REQUIRE(received == 200);
+    close(sender);
+    close(receiver);
+#endif
 }
 
 // Summary: Batch 2 Complete
