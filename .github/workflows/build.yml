@@ -218,6 +218,7 @@ jobs:
   build-macos:
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - arch: arm64
