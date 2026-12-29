@@ -26,4 +26,5 @@ triAssertEq [(triGetVoiceChannel), 0]
 triAssertEq [(triSendVonTestTone [12, 12000]), "OK:12"]
 triKeyUp 57
 triWait 250
+triBarrier bursts_finished
 triEndTest
