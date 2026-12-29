@@ -43,12 +43,12 @@ runs:
       if: runner.os == 'Linux'
       uses: ./.github/actions/setup-linux-deps
 
-    - name: Install macOS homebrew packages
+    - name: Install clang-format on macOS
       if: runner.os == 'macOS'
       shell: bash
       run: |
-        brew install \
-          clang-format
+        pipx install clang-format==21.1.8
+        pipx environment --value PIPX_BIN_DIR >> "$GITHUB_PATH"
 
     - name: Setup LLVM and Clang
       if: runner.os == 'Windows'
@@ -83,6 +83,7 @@ runs:
       uses: hendrikmuhs/ccache-action@v1.2.28
       with:
         variant: ccache
+        install: ${{ runner.os == 'macOS' && runner.arch == 'X64' && 'binary' || 'detect' }}
         key: ${{ runner.os }}-${{ inputs.preset }}-${{ steps.msvc.outputs.key }}pch-${{ hashFiles('engine/Poseidon/Foundation/PoseidonPCH.hpp', 'engine/Poseidon/Foundation/platform.hpp') }}
         max-size: ${{ inputs.ccache-max-size }}
 
