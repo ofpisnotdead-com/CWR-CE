@@ -218,13 +218,14 @@ jobs:
   build-macos:
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         include:
           - arch: arm64
+            os: macos-26
           - arch: x64
+            os: macos-26-intel
     name: macOS ${{ matrix.arch }} RelWithDebInfo
-    runs-on: macos-26
+    runs-on: ${{ matrix.os }}
     env:
       CWR_PRESET: macos-${{ matrix.arch }}-clang-rwdi
       CWR_VCPKG_TRIPLET: ${{ matrix.arch }}-macos-clang
