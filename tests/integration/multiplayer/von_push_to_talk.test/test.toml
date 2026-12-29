@@ -5,7 +5,7 @@ timeout = 75
 tags = ["headful", "network"]
 
 # Push-to-talk must be repeatable. The speaker opens the PTT HUD, sends a
-# synthetic tone, releases the key, then repeats; the listener must receive both
+# synthetic tone, releases the key, then repeats; the listener must receive all five
 # bursts while both clients are still in the MP lobby.
 
 [[instances]]

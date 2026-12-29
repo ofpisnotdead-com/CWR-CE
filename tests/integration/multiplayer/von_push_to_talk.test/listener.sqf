@@ -1,11 +1,31 @@
 triAssertNgsClient 6
+triBarrier burst1_start
 triAssertVonReceived 1
+triBarrier burst1_end
 triWait 250
-triAssertVonReceived 2
+triAssertVonReceivedAtMost 12
+triResetVonReceived
+triBarrier burst2_start
+triAssertVonReceived 1
+triBarrier burst2_end
 triWait 250
-triAssertVonReceived 3
+triAssertVonReceivedAtMost 12
+triResetVonReceived
+triBarrier burst3_start
+triAssertVonReceived 1
+triBarrier burst3_end
 triWait 250
-triAssertVonReceived 4
+triAssertVonReceivedAtMost 12
+triResetVonReceived
+triBarrier burst4_start
+triAssertVonReceived 1
+triBarrier burst4_end
 triWait 250
-triAssertVonReceived 5
+triAssertVonReceivedAtMost 12
+triResetVonReceived
+triBarrier burst5_start
+triAssertVonReceived 1
+triBarrier burst5_end
+triWait 250
+triAssertVonReceivedAtMost 12
 triEndTest

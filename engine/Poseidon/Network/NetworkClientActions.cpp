@@ -2118,12 +2118,16 @@ void NetworkClient::SetVoiceChannel(int channel, RefArray<NetworkObject>& units)
 
 int NetworkClient::SendVoiceTestTone(int frames, int amplitude)
 {
-    _voiceChannel = CCDirect;
-    SetVoiceChannelMessage msg(CCDirect);
-    SendMsg(&msg, NMFGuaranteed);
-    if (_client)
+    if (!_client)
+        return 0;
+    if (_voiceChannel == CCNone)
+    {
+        _voiceChannel = CCDirect;
+        SetVoiceChannelMessage msg(CCDirect);
+        SendMsg(&msg, NMFGuaranteed);
         _client->SetVoiceChannel(CCDirect);
-    return _client ? _client->SendVoiceTestTone(frames, amplitude) : 0;
+    }
+    return _client->SendVoiceTestTone(frames, amplitude);
 }
 
 void NetworkClient::GetVoiceSpeakers(AutoArray<NetVoiceSpeakerInfo, Poseidon::Foundation::MemAllocSA>& speakers) const

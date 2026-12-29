@@ -15,4 +15,5 @@ triWait 250
 triAssertVonReceived 2
 triWait 250
 triAssertVonReceived 3
+triBarrier bursts_finished
 triEndTest
