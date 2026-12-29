@@ -784,7 +784,6 @@ void NetworkServer::SimulateDS()
                         if (simulateMode)
                         {
                             LOG_INFO(Mission, "[loaded]");
-                            SetGameState(NGSBriefing);
                         }
                     }
                 }
