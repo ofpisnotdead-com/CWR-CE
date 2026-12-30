@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 
 // QStream Bank Tests - QFBank & QIFStreamB (Minimal Happy Path)
@@ -162,6 +163,47 @@ TEST_CASE("QIFStreamB - AutoBank path resolution", "[qstream][bank][streamb]")
     (void)QIFStreamB::AutoBank("somefile.txt");
 
     REQUIRE(true);
+}
+
+TEST_CASE("PBO reads return decoded bytes from a compressed entry", "[qstream][bank][compression]")
+{
+    const std::string base = GetTempFilePath("mapped-compressed-bank");
+    const std::string path = base + ".pbo";
+    const std::string data = "cfg name: " + std::string(4096, 'x');
+    SSCompress compressor;
+    QOStream compressed;
+    compressor.Encode(compressed, data.data(), static_cast<int>(data.size()));
+    const int size = compressed.pcount();
+    REQUIRE(size > 0);
+    REQUIRE(size < static_cast<int>(data.size()));
+    {
+        std::ofstream out(path, std::ios::binary);
+        const auto writeInt = [&](uint32_t value)
+        {
+            for (int shift = 0; shift < 32; shift += 8)
+                out.put(static_cast<char>(value >> shift));
+        };
+        out.write("probe.cpp", sizeof("probe.cpp"));
+        for (const uint32_t field : {static_cast<uint32_t>(CompMagic), static_cast<uint32_t>(data.size()), 0u, 0u,
+                                     static_cast<uint32_t>(size)})
+            writeInt(field);
+        out.put(0);
+        writeInt(static_cast<uint32_t>(CompMagic));
+        for (int i = 0; i < 4; ++i)
+            writeInt(0);
+        out.write(compressed.str(), size);
+        REQUIRE(out.good());
+    }
+
+    QFBank bank;
+    REQUIRE(bank.open(base.c_str()));
+    bank.Lock();
+    REQUIRE_FALSE(bank.error());
+
+    const auto decoded = bank.Read("probe.cpp");
+    REQUIRE(decoded);
+    REQUIRE(decoded->GetSize() == static_cast<int>(data.size()));
+    CHECK(std::string_view(decoded->GetData(), decoded->GetSize()) == data);
 }
 
 TEST_CASE("QIFStreamB - FileExist with context", "[qstream][bank][streamb]")
