@@ -3,6 +3,7 @@
 #include <Poseidon/IO/Streams/QStream.hpp>
 #include "../Support/test_fixtures.hpp"
 #include <cstring>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -58,6 +59,64 @@ TEST_CASE("QFBank - Construction", "[qstream][bank][basic]")
     QFBank bank;
 
     REQUIRE(bank.GetPrefix().GetLength() == 0);
+}
+
+TEST_CASE("PBO header buffering preserves entries and payload offsets across refills", "[qstream][bank]")
+{
+    int nameLength = 0;
+    SECTION("The header refill crosses a filename")
+    {
+        nameLength = 70;
+    }
+    SECTION("The header refill crosses the payload size field")
+    {
+        nameLength = 9;
+    }
+
+    const std::string base = GetTempFilePath("buffered-bank-headers");
+    const std::string path = base + ".pbo";
+    const std::string boundaryName(nameLength, 'b');
+    {
+        std::ofstream out(path, std::ios::binary);
+        auto entry = [&](const std::string& name, uint32_t method, uint32_t length)
+        {
+            out.write(name.c_str(), name.size() + 1);
+            for (const uint32_t field : {method, length, 0u, 0u, length})
+                for (int shift = 0; shift < 32; shift += 8)
+                    out.put(static_cast<char>(field >> shift));
+        };
+        entry("", 0x56657273, 0);
+        static constexpr char metadata[] = "probe\0present\0";
+        out.write(metadata, sizeof(metadata));
+        for (int i = 0; i < 127; ++i)
+        {
+            std::string name = std::to_string(i);
+            name.resize(43, 'x');
+            entry(name, 0, 1);
+        }
+        entry(boundaryName, 0, 6);
+        entry(R"(Folder\LAST.TXT)", 0, 4);
+        entry("", 0, 0);
+        out << std::string(127, 'x') << "marker" << "tail";
+        REQUIRE(out.good());
+    }
+
+    QFBank bank;
+    const auto checkProperties = [](QFBank* bank, BankContextBase*)
+    { return strcmp(bank->GetProperty("probe"), "present") == 0; };
+    REQUIRE(bank.open(base.c_str(), checkProperties));
+    bank.Lock();
+    REQUIRE_FALSE(bank.error());
+
+    QIFStreamB boundary;
+    boundary.open(bank, boundaryName.c_str());
+    REQUIRE(boundary.rest() == 6);
+    CHECK(std::string(boundary.act(), boundary.rest()) == "marker");
+
+    QIFStreamB last;
+    last.open(bank, "folder/last.txt");
+    REQUIRE(last.rest() == 4);
+    CHECK(std::string(last.act(), last.rest()) == "tail");
 }
 
 TEST_CASE("QFBank - Set prefix", "[qstream][bank][basic]")
