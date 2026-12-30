@@ -62,18 +62,9 @@ TEST_CASE("QFileAccess - prefer mapped file buffer when available", "[qstream][p
     REQUIRE(buffer->GetError() == false);
 
     std::string payload(buffer->GetData(), buffer->GetSize());
-    if (QFileAccess::MappingSupported())
-    {
-        REQUIRE(payload == "mapped");
-        REQUIRE(mappedCalls == 1);
-        REQUIRE(loadedCalls == 0);
-    }
-    else
-    {
-        REQUIRE(payload == "loaded");
-        REQUIRE(mappedCalls == 0);
-        REQUIRE(loadedCalls == 1);
-    }
+    REQUIRE(payload == "mapped");
+    REQUIRE(mappedCalls == 1);
+    REQUIRE(loadedCalls == 0);
 }
 
 TEST_CASE("QFileAccess - mapped file fallback uses loaded buffer", "[qstream][policy]")
@@ -100,14 +91,7 @@ TEST_CASE("QFileAccess - mapped file fallback uses loaded buffer", "[qstream][po
     REQUIRE(buffer->GetError() == false);
     REQUIRE(std::string(buffer->GetData(), buffer->GetSize()) == "loaded");
 
-    if (QFileAccess::MappingSupported())
-    {
-        REQUIRE(mappedCalls == 1);
-    }
-    else
-    {
-        REQUIRE(mappedCalls == 0);
-    }
+    REQUIRE(mappedCalls == 1);
     REQUIRE(loadedCalls == 1);
 }
 
@@ -133,26 +117,12 @@ TEST_CASE("QFileAccess - missing file does not fall back to loaded buffer", "[qs
 
     REQUIRE(buffer.NotNull());
     REQUIRE(buffer->GetError() == true);
-    if (QFileAccess::MappingSupported())
-    {
-        REQUIRE(mappedCalls == 1);
-        REQUIRE(loadedCalls == 0);
-    }
-    else
-    {
-        REQUIRE(mappedCalls == 0);
-        REQUIRE(loadedCalls == 1);
-    }
+    REQUIRE(mappedCalls == 1);
+    REQUIRE(loadedCalls == 0);
 }
 
 TEST_CASE("QFileAccess - mapped bank access retries before logging fallback", "[qstream][policy]")
 {
-    if (!QFileAccess::MappingSupported())
-    {
-        SUCCEED();
-        return;
-    }
-
     int mapCalls = 0;
     int freeCalls = 0;
     int logCalls = 0;
@@ -189,12 +159,6 @@ TEST_CASE("QFileAccess - mapped bank access retries before logging fallback", "[
 
 TEST_CASE("QFileAccess - mapped bank access logs once when fallback is exhausted", "[qstream][policy]")
 {
-    if (!QFileAccess::MappingSupported())
-    {
-        SUCCEED();
-        return;
-    }
-
     int mapCalls = 0;
     int freeCalls = 0;
     int logCalls = 0;
@@ -229,12 +193,6 @@ TEST_CASE("QFileAccess - mapped bank access logs once when fallback is exhausted
 
 TEST_CASE("QFileAccess - mapped bank access stops retrying after repeated failures", "[qstream][policy]")
 {
-    if (!QFileAccess::MappingSupported())
-    {
-        SUCCEED();
-        return;
-    }
-
     int mapCalls = 0;
     int freeCalls = 0;
     int logCalls = 0;

@@ -21,7 +21,6 @@ struct FileAccessHooks
     std::function<void(const char* openName)> logMappingFailure;
 };
 
-bool MappingSupported();
 const FileAccessHooks& DefaultFileAccessHooks();
 
 Ref<IFileBuffer> OpenFileBufferAuto(const char* name, const FileAccessHooks* hooks = nullptr);
@@ -29,4 +28,3 @@ Ref<IFileBuffer> TryOpenMappedBankAccess(HANDLE file, size_t sizeNeeded, const c
                                          const FileAccessHooks* hooks = nullptr);
 
 } // namespace QFileAccess
-

@@ -12,16 +12,10 @@
 #ifdef _WIN32
 #include <io.h>
 #include <stdio.h>
-#define USE_MAPPING 1
 #else
 #include <stdio.h>
 #include <unistd.h>
 #define POSIX_FILES 1
-#ifdef NO_MMAP
-#define USE_MAPPING 0
-#else
-#define USE_MAPPING 1
-#endif
 #endif
 
 #include <Poseidon/IO/Streams/QStream.hpp>
