@@ -1,8 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
+#include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/IO/Streams/QStream.hpp>
 #include <Poseidon/IO/Streams/SerializeBin.hpp>
 #include "../Support/test_fixtures.hpp"
+#include <cstdint>
 #include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
 
 // QStream Compression Tests - SSCompress
 // Tests for compression and decompression functionality
@@ -83,6 +88,80 @@ TEST_CASE("SSCompress - Decode compressed data", "[qstream][compression]")
         REQUIRE(result == true);
         REQUIRE(memcmp(original, decompressed, originalSize) == 0);
     }
+}
+
+TEST_CASE("SSCompress - Decode clips a final overlapping match", "[qstream][compression]")
+{
+    const unsigned char encoded[] = {0x02, 0x01, 0x04, 'Z', 0x01, 0x0f, 0x26, 0x06, 0, 0, '!'};
+    QIStream input(encoded, sizeof(encoded));
+    char decoded[23] = {};
+    decoded[22] = '?';
+
+    SSCompress decoder;
+    REQUIRE(decoder.Decode(decoded, 22, input));
+    CHECK(std::string_view(decoded, 22) == "       ZZZZZZZZZZZZZZZ");
+    CHECK(decoded[22] == '?');
+    CHECK(input.get() == '!');
+}
+
+TEST_CASE("SSCompress - Decode continues from full flag groups into a clipped match", "[qstream][compression]")
+{
+    std::vector<unsigned char> encoded = {0xff, 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'};
+    for (int group = 0; group < 2; ++group)
+    {
+        encoded.push_back(0);
+        for (int token = 0; token < 8; ++token)
+            encoded.insert(encoded.end(), {8, 13});
+    }
+    encoded.insert(encoded.end(), {3, '!', '?', 1, 15});
+
+    std::string expected;
+    for (int repeat = 0; repeat < 33; ++repeat)
+        expected += "ABCDEFGH";
+    expected += "!????";
+    std::uint32_t checksum = 0;
+    for (unsigned char byte : expected)
+        checksum += byte;
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        encoded.push_back(static_cast<unsigned char>(checksum >> shift));
+    encoded.push_back(0xe7);
+
+    QIStream input(encoded.data(), static_cast<int>(encoded.size()));
+    std::string decoded(expected.size() + 1, '*');
+    SSCompress decoder;
+    REQUIRE(decoder.Decode(decoded.data(), static_cast<long>(expected.size()), input));
+    CHECK(std::string_view(decoded.data(), expected.size()) == expected);
+    CHECK(decoded.back() == '*');
+    CHECK(input.get() == 0xe7);
+
+    struct SoftAssert
+    {
+        bool previous = gSoftAssert;
+        SoftAssert() { gSoftAssert = true; }
+        ~SoftAssert() { gSoftAssert = previous; }
+    } softAssert;
+    QIStream truncated(encoded.data(), 25);
+    CHECK_FALSE(decoder.Decode(decoded.data(), static_cast<long>(expected.size()), truncated));
+    CHECK(truncated.eof());
+    CHECK(decoded.back() == '*');
+}
+
+TEST_CASE("SSCompress - Decode literal groups in place", "[qstream][compression]")
+{
+    std::string expected;
+    for (int i = 0; i < 256; ++i)
+        expected.push_back(static_cast<char>(i));
+
+    QOStream output;
+    SSCompress decoder;
+    decoder.Encode(output, expected.data(), static_cast<long>(expected.size()));
+    REQUIRE(static_cast<size_t>(output.pcount()) > expected.size());
+    REQUIRE(static_cast<unsigned char>(output.str()[0]) == 0xff);
+
+    std::string shared(output.str(), output.pcount());
+    QIStream input(shared.data(), static_cast<int>(shared.size()));
+    REQUIRE(decoder.Decode(shared.data(), static_cast<long>(expected.size()), input));
+    CHECK(std::string_view(shared.data(), expected.size()) == expected);
 }
 
 TEST_CASE("SSCompress - Empty data", "[qstream][compression]")

@@ -1,6 +1,11 @@
 #include <Poseidon/IO/Streams/QStream.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Types/Memtype.h>
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <functional>
 
 namespace Poseidon
 {
@@ -11,76 +16,129 @@ bool SSCompress::Decode(char* dst, long lensb, QIStream& in)
         return true;
     }
 
-    int i, j, r, c, csum = 0, csr;
-    int flags;
-    for (i = 0; i < N - F; i++)
+    char* const begin = dst;
+    char* const end = dst + lensb;
+    if (in.fail() || in.rest() <= 0)
     {
-        text_buf[i] = ' ';
+        in.get();
+        Fail("LZW: stream read failed");
+        return false;
     }
-    r = N - F;
-    flags = 0;
-    while (lensb > 0)
+
+    const auto* const input = reinterpret_cast<const unsigned char*>(in.act());
+    const auto* const inputEnd = input + in.rest();
+    const auto* next = input;
+    const auto decodeMatch = [&](int low, int high, std::ptrdiff_t length)
     {
-        if (((flags >>= 1) & 256) == 0)
+        const int encodedDistance = low | ((high & 0xf0) << 4);
+        const int distance = encodedDistance ? encodedDistance : N;
+        const auto produced = dst - begin;
+        if (distance <= produced)
         {
-            c = in.get();
-            flags = c | 0xff00;
-        }
-        if (in.fail() || in.eof())
-        {
-            Fail("LZW: stream read failed");
-            return false;
-        }
-        if (flags & 1)
-        {
-            c = in.get();
-            if (in.fail() || in.eof())
-            {
-                Fail("LZW: stream read failed");
-                return false;
-            }
-            csum += (unsigned char)c;
-            *dst++ = c;
-            lensb--;
-            text_buf[r] = (unsigned char)c;
-            r++;
-            r &= (N - 1);
+            const char* source = dst - distance;
+            if (distance >= length)
+                std::memcpy(dst, source, length);
+            else
+                for (int i = 0; i < length; ++i)
+                    dst[i] = source[i];
         }
         else
         {
-            i = in.get();
-            j = in.get();
-            if (in.fail() || in.eof())
+            for (int i = 0; i < length; ++i)
             {
-                Fail("LZW: stream read failed");
-                return false;
+                const auto source = produced + i - distance;
+                if (source >= 0)
+                    dst[i] = begin[source];
+                else
+                {
+                    // Negative positions refer to the initial dictionary before any bytes were decoded.
+                    const int slot = (N - F + source) & (N - 1);
+                    dst[i] = slot < N - F ? ' ' : static_cast<char>(text_buf[slot]);
+                }
             }
-            i |= (j & 0xf0) << 4;
-            j &= 0x0f;
-            j += THRESHOLD;
-            // Stop at lensb: a back-reference match copies up to F+THRESHOLD bytes in
-            // one step, but only `lensb` output bytes were requested (and dst is sized
-            // for exactly that). A crafted stream whose final match runs past the end
-            // would otherwise overflow the output buffer.
-            for (i = r - i, j += i; i <= j && lensb > 0; i++)
+        }
+        dst += length;
+    };
+
+    constexpr int tokensPerFlag = 8;
+    constexpr int maxBlockInput = 1 + tokensPerFlag * 2;
+    constexpr int maxBlockOutput = tokensPerFlag * F;
+    const std::less<const char*> before;
+    const bool separateBuffers =
+        !before(begin, reinterpret_cast<const char*>(inputEnd)) || !before(reinterpret_cast<const char*>(input), end);
+    while (separateBuffers && inputEnd - next >= maxBlockInput && end - dst >= maxBlockOutput)
+    {
+        const unsigned flags = *next++;
+        if (flags == 0xff)
+        {
+            std::memcpy(dst, next, tokensPerFlag);
+            dst += tokensPerFlag;
+            next += tokensPerFlag;
+            continue;
+        }
+
+        for (unsigned bit = 1; bit <= 0x80; bit <<= 1)
+        {
+            if (flags & bit)
             {
-                c = (byte)text_buf[i & (N - 1)];
-                csum += (unsigned char)c;
-                *dst++ = c;
-                lensb--;
-                text_buf[r] = (unsigned char)c;
-                r++;
-                r &= (N - 1);
+                *dst++ = static_cast<char>(*next++);
+            }
+            else
+            {
+                const int low = *next++;
+                const int high = *next++;
+                decodeMatch(low, high, (high & 0x0f) + THRESHOLD + 1);
             }
         }
     }
-    in.read(&csr, sizeof(csr));
+
+    unsigned flags = 0;
+    while (dst != end && next != inputEnd)
+    {
+        if (((flags >>= 1) & 256) == 0)
+        {
+            flags = *next++ | 0xff00;
+            if (next == inputEnd)
+                break;
+        }
+        if (flags & 1)
+        {
+            *dst++ = static_cast<char>(*next++);
+        }
+        else
+        {
+            const int low = *next++;
+            if (next == inputEnd)
+                break;
+            const int high = *next++;
+            const auto length = std::min<std::ptrdiff_t>((high & 0x0f) + THRESHOLD + 1, end - dst);
+            decodeMatch(low, high, length);
+        }
+    }
+    // The final F dictionary slots retain their values between decodes.
+    const auto produced = dst - begin;
+    for (int i = 0; i < F && i < produced; ++i)
+        text_buf[N - F + i] = begin[produced - 1 - ((produced - 1 - i) & (N - 1))];
+
+    in.seekg(static_cast<int>(next - input), QIOS::cur);
+    if (dst != end)
+    {
+        in.get();
+        Fail("LZW: stream read failed");
+        return false;
+    }
+
+    std::uint32_t expectedChecksum;
+    in.read(&expectedChecksum, sizeof(expectedChecksum));
     if (in.fail() || in.eof())
     {
         Fail("LZW: end of stream");
         return false;
     }
-    if (csr != csum)
+    std::uint32_t checksum = 0;
+    for (const char* p = begin; p != end; ++p)
+        checksum += static_cast<unsigned char>(*p);
+    if (expectedChecksum != checksum)
     {
         Fail("Checksum");
         return false;
