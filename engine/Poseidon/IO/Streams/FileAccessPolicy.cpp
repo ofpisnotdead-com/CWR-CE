@@ -52,15 +52,6 @@ void LogMappingFailureDefault(const char* openName)
 
 } // namespace
 
-bool MappingSupported()
-{
-#if defined(_WIN32) || !defined(NO_MMAP)
-    return true;
-#else
-    return false;
-#endif
-}
-
 const FileAccessHooks& DefaultFileAccessHooks()
 {
     static const FileAccessHooks hooks{
@@ -74,7 +65,7 @@ Ref<IFileBuffer> OpenFileBufferAuto(const char* name, const FileAccessHooks* hoo
 {
     const FileAccessHooks& activeHooks = hooks ? *hooks : DefaultFileAccessHooks();
 
-    if (MappingSupported() && activeHooks.openMappedFile)
+    if (activeHooks.openMappedFile)
     {
         Ref<IFileBuffer> mapped = activeHooks.openMappedFile(name);
         if (mapped && !mapped->GetError())
@@ -101,7 +92,7 @@ Ref<IFileBuffer> TryOpenMappedBankAccess(HANDLE file, size_t sizeNeeded, const c
 {
     const FileAccessHooks& activeHooks = hooks ? *hooks : DefaultFileAccessHooks();
 
-    if (!MappingSupported() || !activeHooks.openMappedHandle)
+    if (!activeHooks.openMappedHandle)
     {
         return Ref<IFileBuffer>();
     }

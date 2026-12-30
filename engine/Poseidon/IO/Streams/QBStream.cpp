@@ -222,17 +222,9 @@ QFBank::QFBank()
         _serialize = false;         \
     }
 
-#ifdef NO_MMAP
-#define USE_MAPPING 0
-#else
-#define USE_MAPPING 1
-#endif
-
 } // namespace Poseidon
 
-#if USE_MAPPING
 #include <Poseidon/IO/Streams/FileMapping.hpp>
-#endif
 
 #ifdef _WIN32
 #include <Poseidon/IO/Streams/FileOverlapped.hpp>
@@ -1098,14 +1090,12 @@ Ref<IFileBuffer> QFBank::Read(const char* name) const
     {
         // no compression
 
-#if USE_MAPPING
         if (_fileAccess)
         {
             // use memory mapped file subsection
             Ref<IFileBuffer> data = new FileBufferSub(_fileAccess, info.startOffset, info.length);
             return data;
         }
-#endif
         Seek(info.startOffset);
         // read directly from file
         Ref<FileBufferMemory> data = new FileBufferMemory(info.length);
@@ -1156,12 +1146,10 @@ Ref<IFileBuffer> QFBank::ReadOverlapped(const char* file) const
 #endif
 }
 
-#if USE_MAPPING
 bool QFBank::BufferOwned(const FileBufferMapped* buffer) const
 {
     return buffer->GetFileHandle() == (HANDLE)(intptr_t)_handle;
 }
-#endif
 
 bool QFBank::BufferOwned(const FileBufferOverlapped* buffer) const
 {
