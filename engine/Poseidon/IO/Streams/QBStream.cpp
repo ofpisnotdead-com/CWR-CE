@@ -987,6 +987,16 @@ int QFBank::GetFileOrder(const char* file)
     return info.startOffset;
 }
 
+static const char* MappedPayload(const IFileBuffer* access, const FileInfoO& info)
+{
+    if (!access || info.startOffset < 0 || info.length < 0)
+        return nullptr;
+    const int size = access->GetSize();
+    if (info.startOffset > size || info.length > size - info.startOffset)
+        return nullptr;
+    return access->GetData() + info.startOffset;
+}
+
 Ref<IFileBuffer> QFBank::Read(const char* name) const
 {
     if (!Load())
@@ -1021,12 +1031,16 @@ Ref<IFileBuffer> QFBank::Read(const char* name) const
 
     if (info.compressedMagic == CompMagic) // some compression
     {
-        Seek(info.startOffset);
-        QIStream inBuf;
-        // read compressed data into temporary buffer
-        Temp<char> cData(info.length);
-        inBuf.init(cData, info.length);
-        Read(cData.Data(), info.length, name);
+        const char* payload = MappedPayload(_fileAccess.GetRef(), info);
+        Temp<char> compressed;
+        if (!payload)
+        {
+            compressed.Realloc(info.length);
+            Seek(info.startOffset);
+            Read(compressed.Data(), info.length, name);
+            payload = compressed.Data();
+        }
+        QIStream inBuf(payload, info.length);
         // uncompress
         Ref<FileBufferMemory> data = new FileBufferMemory(info.uncompressedSize);
         SSCompress ss;
