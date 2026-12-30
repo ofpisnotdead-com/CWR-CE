@@ -4,6 +4,7 @@
 #include <climits>
 #include <dirent.h>
 #endif
+#include <algorithm>
 #include <cctype>
 #include <stdio.h>
 #include <string.h>
@@ -230,19 +231,68 @@ QFBank::QFBank()
 namespace Poseidon
 {
 
-static int LoadInt(HANDLE f)
+namespace
 {
-    int i = 0;
-    DWORD rd = 0;
-    ReadFile(f, &i, sizeof(i), &rd, nullptr);
-    if (rd != sizeof(i))
-    {
-        i = 0;
-    }
-    return i;
-}
+class BankHeaderReader
+{
+    HANDLE _file;
+    char _buffer[8192];
+    DWORD _next = 0;
+    DWORD _end = 0;
+    bool _failed = false;
 
-static int LoadInt(QIStream& f)
+    bool Fill()
+    {
+        _next = 0;
+        if (!ReadFile(_file, _buffer, sizeof(_buffer), &_end, nullptr))
+            _end = 0;
+        return _end != 0;
+    }
+
+  public:
+    explicit BankHeaderReader(HANDLE file) : _file(file) {}
+
+    int get()
+    {
+        if (_next == _end && !Fill())
+        {
+            return EOF;
+        }
+        return static_cast<unsigned char>(_buffer[_next++]);
+    }
+
+    void read(void* output, int size)
+    {
+        _failed = false;
+        auto* destination = static_cast<char*>(output);
+        while (size > 0)
+        {
+            if (_next == _end && !Fill())
+            {
+                _failed = true;
+                return;
+            }
+            const auto count = std::min(static_cast<DWORD>(size), _end - _next);
+            memcpy(destination, _buffer + _next, count);
+            destination += count;
+            _next += count;
+            size -= count;
+        }
+    }
+
+    bool fail() const { return _failed; }
+
+    void SyncFilePosition()
+    {
+        if (_next < _end)
+            SetFilePointer(_file, -static_cast<long>(_end - _next), nullptr, FILE_CURRENT);
+        _next = _end = 0;
+    }
+};
+} // namespace
+
+template <class Stream>
+static int LoadInt(Stream& f)
 {
     int i = 0;
     f.read(&i, sizeof(i));
@@ -253,43 +303,8 @@ static int LoadInt(QIStream& f)
     return i;
 }
 
-static void LoadFileInfo(FileInfoO& i, HANDLE f)
-{
-    // read zero terminated name
-    char name[512];
-    char* n = name;
-    int maxLen = sizeof(name) - 1;
-    DWORD rd;
-    for (int l = 0; l < maxLen; l++)
-    {
-        char c;
-        ReadFile(f, &c, sizeof(c), &rd, nullptr);
-        if (rd != 1)
-        {
-            // error during file reading
-            i.name = "";
-            i.startOffset = 0;
-            i.length = 0;
-            return;
-        }
-        if (!c)
-        {
-            break;
-        }
-        *n++ = c;
-    }
-    *n = 0; // zero terminate in any case
-    strlwr(name);
-    platformPath(name);
-    i.name = name;
-    i.compressedMagic = LoadInt(f);
-    i.uncompressedSize = LoadInt(f);
-    i.startOffset = LoadInt(f);
-    i.time = LoadInt(f);
-    i.length = LoadInt(f);
-}
-
-static void LoadFileInfo(FileInfoO& i, QIStream& f)
+template <class Stream>
+static void LoadFileInfo(FileInfoO& i, Stream& f)
 {
     // read zero terminated name
     char name[512];
@@ -433,25 +448,13 @@ QFBankLog::~QFBankLog()
     Close();
 }
 
-RString LoadFromFile(HANDLE file)
+static RString LoadHeaderProperty(BankHeaderReader& header)
 {
     BString<1024> buf;
-    for (;;)
+    for (int c; (c = header.get()) > 0;)
     {
-        char c[2] = {0, 0}; // c[1] must stay NUL: ReadFile writes only c[0], and
-                            // buf += c treats c as a C-string — an uninitialized
-                            // c[1] would append stack garbage and overrun buf.
-        DWORD size = sizeof(char);
-        BOOL ok = ReadFile(file, c, size, &size, nullptr);
-        if (!ok || size != 1)
-        {
-            break;
-        }
-        if (c[0] == 0)
-        {
-            break;
-        }
-        buf += c;
+        const char text[] = {static_cast<char>(c), 0};
+        buf += text;
     }
     return RString(buf);
 }
@@ -573,9 +576,10 @@ bool QFBank::Load()
     // running offset (UB); a sum past int range means a corrupt bank — stop.
     int64_t startOffset = 0;
     FileInfoO info;
+    BankHeaderReader header((HANDLE)(intptr_t)_handle);
     for (;;)
     {
-        LoadFileInfo(info, (HANDLE)(intptr_t)_handle);
+        LoadFileInfo(info, header);
 
         info.startOffset = static_cast<int>(startOffset);
         startOffset += info.length;
@@ -593,12 +597,12 @@ bool QFBank::Load()
         // read properties
         for (;;)
         {
-            RString name = LoadFromFile((HANDLE)(intptr_t)_handle);
+            RString name = LoadHeaderProperty(header);
             if (name.GetLength() == 0)
             {
                 break;
             }
-            RString value = LoadFromFile((HANDLE)(intptr_t)_handle);
+            RString value = LoadHeaderProperty(header);
             QFProperty& prop = _properties.Append();
             prop.name = name;
             prop.value = value;
@@ -606,6 +610,7 @@ bool QFBank::Load()
 
         if (_openBeforeOpenCallback)
         {
+            header.SyncFilePosition();
             bool ok = _openBeforeOpenCallback(this, _openContext);
             if (!ok)
             {
@@ -622,8 +627,8 @@ bool QFBank::Load()
             // we need to load encrypted headers
             // for this we need to know headers encrypted size
             // load decoded size
-            int headersSize = LoadInt((HANDLE)(intptr_t)_handle);
-            int headersEncodedSize = LoadInt((HANDLE)(intptr_t)_handle);
+            int headersSize = LoadInt(header);
+            int headersEncodedSize = LoadInt(header);
             // Both sizes come straight off the wire; reject negative or absurd values
             // before they drive a Temp<char> allocation (a negative int becomes a
             // near-2^64 size_t). A PBO header block far above this is malformed.
@@ -638,6 +643,7 @@ bool QFBank::Load()
             // read encoded headers into memory
             Temp<char> headers(headersEncodedSize);
             DWORD rd = 0;
+            header.SyncFilePosition();
             ReadFile(_handle, headers.Data(), headers.Size(), &rd, nullptr);
             if (rd == static_cast<DWORD>(headers.Size()))
             {
@@ -668,7 +674,7 @@ bool QFBank::Load()
         {
             for (;;)
             {
-                LoadFileInfo(info, (HANDLE)(intptr_t)_handle);
+                LoadFileInfo(info, header);
 
                 info.startOffset = startOffset;
                 startOffset += info.length;
@@ -685,6 +691,7 @@ bool QFBank::Load()
     {
         if (_openBeforeOpenCallback)
         {
+            header.SyncFilePosition();
             bool ok = _openBeforeOpenCallback(this, _openContext);
             if (!ok)
             {
@@ -696,6 +703,7 @@ bool QFBank::Load()
         }
     }
 
+    header.SyncFilePosition();
     int headerSize = SetFilePointer(_handle, 0, nullptr, FILE_CURRENT);
     BEG_SERIALIZE
     // filemapping uses offset from end of header; direct access uses file offset
