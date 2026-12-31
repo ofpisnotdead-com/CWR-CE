@@ -237,6 +237,12 @@ class QFBank
     //! set true when an attempt to open (DoOpen) failed
     bool _error;
 
+    struct Header;
+    void SetOpenParameters(RString filename, OpenCallback beforeOpen, BankContextBase* context);
+    void AttachReadHandle(WINHANDLE handle);
+    bool ReadHeader(Header& header);
+    bool ReadEncryptedHeader(Header& header);
+    uint32_t SeekPayloadEnd(int headerSize, int64_t payloadSize);
     const FileInfoO* FindMappedFile(const char* name) const;
     const char* MappedPayload(const FileInfoO& info) const;
     static QFBankFunctions* _defaultFunctions;
