@@ -1024,3 +1024,97 @@ TEST_CASE("Large text config resolves base classes case insensitively", "[paramf
     CHECK(derived->ReadValue("text", RStringB()) == RStringB("quoted\"text"));
     CHECK(derived->ReadValue("raw", RStringB()) == RStringB("plain value"));
 }
+
+TEST_CASE("Config string cache keeps canonical strings beyond its capacity", "[paramfile][parse]")
+{
+    const Poseidon::ParamLookupScope lookup;
+    const auto upper = Poseidon::ParamLookupScope::InternString("Repeated");
+    const auto lower = Poseidon::ParamLookupScope::InternString("repeated");
+    REQUIRE(upper != lower);
+
+    for (int i = 0; i < 5000; ++i)
+    {
+        const auto text = "ConfigValue" + std::to_string(i);
+        const auto interned = Poseidon::ParamLookupScope::InternString(text.c_str());
+        REQUIRE(interned == RStringB(text.c_str()));
+    }
+
+    CHECK(Poseidon::ParamLookupScope::InternString("Repeated") == upper);
+    CHECK(Poseidon::ParamLookupScope::InternString("repeated") == lower);
+}
+
+TEST_CASE("Scoped config queries follow the current contents of a reused name buffer", "[paramfile][inherit]")
+{
+    ParamFile config;
+    auto* base = config.AddClass("Base");
+    base->Add("alpha", 11);
+    base->Add("beta", 12);
+    auto* derived = config.AddClass("Derived");
+    derived->Add("Alpha", 21);
+    derived->SetBase(base);
+    config.SetFile(&config);
+    REQUIRE(derived->GetFile() == &config);
+    const auto* overridden = derived->FindEntryNoInheritance("alpha");
+    const auto* inherited = base->FindEntryNoInheritance("beta");
+    REQUIRE(overridden != nullptr);
+    REQUIRE(inherited != nullptr);
+
+    char name[] = "ALPHA";
+    const Poseidon::ParamLookupScope lookup(config);
+    CHECK(&(*derived >> name) == overridden);
+    strcpy(name, "BETA");
+    CHECK(&(*derived >> name) == inherited);
+    strcpy(name, "alpha");
+    CHECK(&(*derived >> name) == overridden);
+}
+
+TEST_CASE("Shared bases keep inherited lookup order during type preload", "[paramfile][inherit]")
+{
+    ParamFile config;
+    auto* root = config.AddClass("Root");
+    root->Add("common", 11);
+    auto* base = config.AddClass("Base");
+    base->SetBase(root);
+    auto* first = config.AddClass("First");
+    auto* second = config.AddClass("Second");
+    first->Add("common", 21);
+    first->SetBase(base);
+    second->SetBase(base);
+
+    const Poseidon::ParamLookupScope lookup(config);
+    REQUIRE(second->FindEntry("COMMON") == root->FindEntry("common"));
+    CHECK(first->FindEntry("COMMON") != second->FindEntry("COMMON"));
+    CHECK(first->FindEntryNoInheritance("COMMON") == first->FindEntry("COMMON"));
+    CHECK(second->FindEntryNoInheritance("COMMON") == nullptr);
+    CHECK(first->FindEntry("missing") == nullptr);
+    CHECK(second->FindEntry("missing") == nullptr);
+}
+
+TEST_CASE("Inherited lookup keeps hits and misses across cache growth", "[paramfile][inherit]")
+{
+    ParamFile config;
+    auto* base = config.AddClass("Base");
+    auto* derived = config.AddClass("Derived");
+    derived->SetBase(base);
+    for (int i = 0; i < 64; ++i)
+        base->Add(("Field" + std::to_string(i)).c_str(), i);
+
+    const Poseidon::ParamLookupScope lookup(config);
+    for (int i = 0; i < 64; ++i)
+    {
+        const auto key = "FIELD" + std::to_string(i);
+        const auto absent = "Missing" + std::to_string(i);
+        CHECK(derived->FindEntry(key.c_str()) == base->FindEntryNoInheritance(key.c_str()));
+        CHECK(derived->FindEntry(absent.c_str()) == nullptr);
+    }
+
+    for (int i = 63; i >= 0; --i)
+    {
+        const auto key = "FIELD" + std::to_string(i);
+        const auto absent = "Missing" + std::to_string(i);
+        const auto* expected = base->FindEntryNoInheritance(key.c_str());
+        REQUIRE(expected != nullptr);
+        CHECK(derived->FindEntry(key.c_str()) == expected);
+        CHECK(derived->FindEntry(absent.c_str()) == nullptr);
+    }
+}
