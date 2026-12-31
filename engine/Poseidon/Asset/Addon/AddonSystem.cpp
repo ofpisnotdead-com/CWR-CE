@@ -1,3 +1,4 @@
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Asset/Addon/AddonSystem.hpp>
 #include <Poseidon/Asset/Addon/AddonInfo.hpp>
@@ -368,6 +369,7 @@ void AddonSystem::ParseAllAddonConfigs()
         }
     }
 
+    const ParamLookupScope lookup;
     for (int i = 0; i < resolved.Size(); i++)
     {
         Log("Parsing addon config '%s' %s", (const char*)GetAddonName(*resolved[i].addon),

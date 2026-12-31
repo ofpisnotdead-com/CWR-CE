@@ -1,5 +1,10 @@
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
 #include <Poseidon/IO/ParamFile/ParamWord.hpp>
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
+#include <algorithm>
+#include <cstdint>
+#include <string_view>
+#include <unordered_map>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Strings/Bstring.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
@@ -489,7 +494,10 @@ ParamClass::ParamClass(const RStringB& name) : ParamEntry(name)
     _access = PADefault;
 }
 
-ParamClass::~ParamClass() {}
+ParamClass::~ParamClass()
+{
+    ParamLookupScope::Invalidate(this);
+}
 
 template <class ParamRawValueSpec>
 class ParamValueSpec : public ParamEntry, public ParamRawValueSpec
@@ -1227,15 +1235,115 @@ void ParamRawArray::SetValue(int index, float val)
     }
 }
 
+static unsigned int ConfigNameHash(const char* key)
+{
+#if defined(__GLIBC__)
+    const int* lower = *__ctype_tolower_loc();
+    unsigned int hash = 0;
+    for (; *key; ++key)
+        hash = hash * 33 + static_cast<unsigned char>(lower[static_cast<unsigned char>(*key)]);
+    return hash;
+#else
+    return CalculateStringHashValueCI(key);
+#endif
+}
+
+struct ParamLookupScope::Index
+{
+    struct ClassEntries
+    {
+        struct Slot
+        {
+            unsigned int hash = 0;
+            int index = -1;
+        };
+
+        std::vector<Slot> names;
+        int indexed = 0;
+    };
+
+    std::unordered_map<const ParamClass*, ClassEntries> classes;
+    Index* previous = nullptr;
+};
+
+thread_local ParamLookupScope::Index* ParamLookupScope::_current = nullptr;
+
+ParamLookupScope::ParamLookupScope() : _index(std::make_unique<Index>())
+{
+    _index->previous = _current;
+    _current = _index.get();
+}
+
+ParamLookupScope::~ParamLookupScope()
+{
+    _current = _index->previous;
+}
+
+void ParamLookupScope::Invalidate(const ParamClass* owner)
+{
+    for (auto* scope = _current; scope; scope = scope->previous)
+        scope->classes.erase(owner);
+}
+
 int ParamClass::FindIndex(const RStringB& name) const
 {
+    auto* index = ParamLookupScope::_current;
+    if (index && _entries.Size() >= 8)
+    {
+        auto& entries = index->classes[this];
+        if (entries.names.size() / 2 < static_cast<size_t>(_entries.Size()))
+        {
+            size_t capacity = std::max<size_t>(16, entries.names.size() * 2);
+            while (capacity / 2 < static_cast<size_t>(_entries.Size()))
+                capacity *= 2;
+            entries.names.assign(capacity, {});
+            entries.indexed = 0;
+        }
+
+        const size_t mask = entries.names.size() - 1;
+        const auto findSlot = [&](const RStringB& key, unsigned int hash) -> auto&
+        {
+            size_t pos = hash & mask;
+            for (; entries.names[pos].index >= 0; pos = (pos + 1) & mask)
+            {
+                const auto& slot = entries.names[pos];
+                if (slot.hash == hash)
+                {
+                    const auto& existing = _entries[slot.index]->GetName();
+                    if (existing == key || strcmpi(existing, key) == 0)
+                        break;
+                }
+            }
+            return entries.names[pos];
+        };
+
+        for (; entries.indexed < _entries.Size(); ++entries.indexed)
+            if (const auto* entry = static_cast<const ParamEntry*>(_entries[entries.indexed]))
+            {
+                const auto& key = entry->GetName();
+                const auto hash = ConfigNameHash(key);
+                auto& slot = findSlot(key, hash);
+                if (slot.index < 0)
+                    slot = {hash, entries.indexed};
+            }
+        return findSlot(name, ConfigNameHash(name)).index;
+    }
+
+#if defined(__GLIBC__)
+    const int* lower = index && _entries.Size() > 1 ? *__ctype_tolower_loc() : nullptr;
+    const int lead = lower ? lower[static_cast<unsigned char>(name.Data()[0])] : 0;
+    const auto sameLead = [&](char first) { return !lower || lower[static_cast<unsigned char>(first)] == lead; };
+#else
+    const auto sameLead = [](char) { return true; };
+#endif
     for (int i = 0; i < _entries.Size(); i++)
     {
         if (!_entries[i])
         {
             continue;
         }
-        if (strcmpi(_entries[i]->GetName(), name) == 0)
+        const auto& entryName = _entries[i]->GetName();
+        if (entryName == name || (sameLead(entryName[0]) && strcmpi(entryName, name) == 0))
         {
             return i;
         }
@@ -1391,6 +1499,7 @@ void ParamClass::Delete(const RStringB& name)
     int index = FindIndex(name);
     if (index >= 0)
     {
+        ParamLookupScope::Invalidate(this);
         _entries.DeleteAt(index);
     }
 }

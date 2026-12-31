@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include "../Support/test_fixtures.hpp"
 #include <string.h>
@@ -940,3 +941,86 @@ TEST_CASE("ParamFile - Rollback merge", "[paramfile][merge][rollback]")
 // - Corruption handling
 //
 // This completes Phase 5 of the ParamFile testing plan.
+
+TEST_CASE("Indexed addon merge preserves entry names and order", "[paramfile][merge]")
+{
+    ParamFile base;
+    auto* vehicles = base.AddClass("CfgVehicles");
+    for (int i = 0; i < 40; ++i)
+        vehicles->Add(("Vehicle" + std::to_string(i)).c_str(), i);
+
+    ParamFile addon;
+    auto* overrides = addon.AddClass("cfgvehicles");
+    overrides->Add("VEHICLE15", 150);
+    overrides->Add("Vehicle40", 40);
+
+    const Poseidon::ParamLookupScope lookup;
+    base.Update(addon);
+    REQUIRE(vehicles->GetEntryCount() == 41);
+    CHECK(vehicles->GetEntry(15).GetName() == RStringB("Vehicle15"));
+    CHECK(vehicles->GetEntry(15).GetInt() == 150);
+    CHECK(vehicles->GetEntry(40).GetName() == RStringB("Vehicle40"));
+    CHECK(vehicles->FindEntry("vehicle40") == &vehicles->GetEntry(40));
+
+    {
+        const Poseidon::ParamLookupScope nested;
+        vehicles->Delete("VEHICLE15");
+    }
+    CHECK(vehicles->FindEntry("vehicle15") == nullptr);
+    CHECK(vehicles->FindEntry("vehicle40") == &vehicles->GetEntry(39));
+}
+
+TEST_CASE("Scoped config lookup distinguishes colliding names after growth and deletion", "[paramfile][lookup]")
+{
+    ParamFile config;
+    config.Add("aar", 41);
+    config.Add("ac0", 73);
+    for (int i = 0; i < 6; ++i)
+        config.Add(("Entry" + std::to_string(i)).c_str(), i);
+
+    const Poseidon::ParamLookupScope lookup;
+    REQUIRE(config.FindEntry("AAR") == &config.GetEntry(0));
+    REQUIRE(config.FindEntry("AC0") == &config.GetEntry(1));
+    for (int i = 6; i < 40; ++i)
+        config.Add(("Entry" + std::to_string(i)).c_str(), i);
+
+    CHECK(config.FindEntry("aar") == &config.GetEntry(0));
+    CHECK(config.FindEntry("ac0") == &config.GetEntry(1));
+    CHECK(config.FindEntry("ENTRY39") == &config.GetEntry(41));
+    config.Delete("AAR");
+    CHECK(config.FindEntry("aar") == nullptr);
+    CHECK(config.FindEntry("AC0") == &config.GetEntry(0));
+    CHECK(config.FindEntry("entry39") == &config.GetEntry(40));
+}
+
+TEST_CASE("Scoped small classes fold the first letter of config names", "[paramfile][lookup]")
+{
+    ParamFile config;
+    config.Add("ALpha", 41);
+    config.Add("beTA", 73);
+    REQUIRE(config.GetEntryCount() == 2);
+
+    const Poseidon::ParamLookupScope lookup;
+    CHECK(config.FindEntry("alpha") == &config.GetEntry(0));
+    CHECK(config.FindEntry("BETA") == &config.GetEntry(1));
+    CHECK(config.FindEntry("Alpine") == nullptr);
+}
+
+TEST_CASE("Large text config resolves base classes case insensitively", "[paramfile][inherit]")
+{
+    std::string input(65536, ' ');
+    input += "class Base {number = 123; text = \"quoted\"\"text\"; raw = plain value;};\n";
+    for (int i = 0; i < 40; ++i)
+        input += "class Entry" + std::to_string(i) + " {};\n";
+    input += "class Derived : BASE {number = 456;};";
+
+    ParamFile config;
+    QIStream stream(input.data(), static_cast<int>(input.size()));
+    config.Parse(stream);
+    REQUIRE(config.GetEntryCount() == 42);
+    const auto* derived = config.GetClass("derived");
+    REQUIRE(derived != nullptr);
+    CHECK(derived->ReadValue("number", 0) == 456);
+    CHECK(derived->ReadValue("text", RStringB()) == RStringB("quoted\"text"));
+    CHECK(derived->ReadValue("raw", RStringB()) == RStringB("plain value"));
+}
