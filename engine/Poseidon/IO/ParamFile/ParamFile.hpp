@@ -11,7 +11,8 @@
 
 #include <Poseidon/IO/PreprocC/IPreproc.hpp>
 #include <Poseidon/Foundation/Containers/RStringArray.hpp>
-
+#include <string>
+#include <string_view>
 
 class GameVarSpace;
 
@@ -359,6 +360,9 @@ class ParamFile : public ParamClass
   protected:
     GameVarSpace* _vars;
     static EvaluatorFunctions* _defaultEvalFunctions;
+    static EvaluatorFunctions* EvaluatorForExpression();
+    void ParseEntries(QIStream& in);
+    void FinishTextParse(QIStream& in);
     static PreprocessorFunctions* _defaultPreprocFunctions;
     static LocalizeStringFunctions* _defaultLocalizeStringFunctions;
     static CRCFunctions* _defaultCRCFunctions;
@@ -408,6 +412,9 @@ class ParamFile : public ParamClass
     }
 
     LSError Parse(const char* name);
+    LSError Parse(const char* name, const std::string* prepared);
+    static SRef<ParamFile> PrepareTyped(const char* name, std::string_view text);
+    void PublishPrepared();
     LSError Save(const char* name) const;
     void Parse(QIStream& f);
     void Save(QOStream& f, int ident) const override;
@@ -444,13 +451,13 @@ class ParamFile : public ParamClass
         _vars = DefaultEvalFunctions()->LoadVariables(f);
     }
     void SaveVariables(SerializeBinStream& f) { DefaultEvalFunctions()->SaveVariables(f, _vars); }
-    float EvaluateFloat(const char* expr) { return DefaultEvalFunctions()->EvaluateFloat(expr, _vars); }
-    float EvaluateFloatInternal(const char* expr) { return DefaultEvalFunctions()->EvaluateFloatInternal(expr); }
-    RString EvaluateStringInternal(const char* expr) { return DefaultEvalFunctions()->EvaluateStringInternal(expr); }
-    void ExecuteInternal(const char* expr) { DefaultEvalFunctions()->ExecuteInternal(expr); }
+    float EvaluateFloat(const char* expr) { return EvaluatorForExpression()->EvaluateFloat(expr, _vars); }
+    float EvaluateFloatInternal(const char* expr) { return EvaluatorForExpression()->EvaluateFloatInternal(expr); }
+    RString EvaluateStringInternal(const char* expr) { return EvaluatorForExpression()->EvaluateStringInternal(expr); }
+    void ExecuteInternal(const char* expr) { EvaluatorForExpression()->ExecuteInternal(expr); }
     void VarSetFloatInternal(const char* name, float value, bool readOnly = false, bool forceLocal = false)
     {
-        DefaultEvalFunctions()->VarSetFloatInternal(name, value, readOnly, forceLocal);
+        EvaluatorForExpression()->VarSetFloatInternal(name, value, readOnly, forceLocal);
     }
 
     bool Preprocess(QOStream& out, const char* name) { return DefaultPreprocFunctions()->Preprocess(out, name); }

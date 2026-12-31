@@ -1,6 +1,9 @@
+#include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
 #include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/IO/ParamFile/ParamWord.hpp>
+#include <Poseidon/IO/ParamFile/DetachedConfigParse.hpp>
+#include <cstring>
 #include <optional>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Strings/Bstring.hpp>
@@ -25,6 +28,8 @@
 
 namespace Poseidon
 {
+thread_local bool DetachedConfigParse::_active;
+
 #include <Poseidon/IO/ParamFile/ParamFilePrivate.inc>
 
 ParamFile::ParamFile()
@@ -269,12 +274,17 @@ void ParamFile::ParsePlainText(QIStream& in)
             }
             else
             {
-                ErrorMessage("%s: Member already defined.", (const char*)GetContext(newEntry->GetName()));
+                ReportConfigError("%s: Member already defined.", (const char*)GetContext(newEntry->GetName()));
             }
         }
     }
 
     _entries.Compact();
+}
+
+LSError ParamFile::Parse(const char* name)
+{
+    return Parse(name, nullptr);
 }
 
 #ifdef _WIN32
@@ -302,7 +312,7 @@ static void ResolveConfigDebugPath(const char* name, ConfigDebugPath& fullPath)
     }
 }
 
-LSError ParamFile::Parse(const char* name)
+LSError ParamFile::Parse(const char* name, const std::string* prepared)
 {
     SetName(name);
     ConfigDebugPath fullPath;
@@ -313,29 +323,39 @@ LSError ParamFile::Parse(const char* name)
         LOG_DEBUG(Core, "ParamFile::Parse() - Loading config file: {}", fullPath);
     }
 
-    if (!QIFStreamB::FileExist(name))
+    if (!prepared && !QIFStreamB::FileExist(name))
     {
         if (logPath)
             LOG_DEBUG(Core, "ParamFile::Parse() - File does not exist: {}", fullPath);
         return LSOK;
     }
 
-#if OUTPUT_PREPROC
-    QOFStream out;
-#else
-    QOStream out;
-#endif
-    if (!Preprocess(out, name))
-    {
-        return LSStructure;
-    }
-#if OUTPUT_PREPROC
-    ::DeleteFile("bin/output.txt");
-    out.export("bin/output.txt");
-#endif
     QIStream in;
-    in.init(out.str(), out.pcount());
-    Parse(in);
+#if OUTPUT_PREPROC
+    std::optional<QOFStream> out;
+#else
+    std::optional<QOStream> out;
+#endif
+    if (prepared)
+    {
+        in.init(prepared->data(), static_cast<int>(prepared->size()));
+    }
+    else
+    {
+        out.emplace();
+        SCOPED_PERF_TIMER(Config, "Preprocess config file");
+        if (!Preprocess(*out, name))
+            return LSStructure;
+        in.init(out->str(), out->pcount());
+#if OUTPUT_PREPROC
+        ::DeleteFile("bin/output.txt");
+        out->export("bin/output.txt");
+#endif
+    }
+    {
+        SCOPED_PERF_TIMER(Config, "Parse typed config");
+        Parse(in);
+    }
 #if DIAG_OPEN
     if (_entries.Size() > 0)
     {
@@ -462,7 +482,7 @@ void ParamRawArray::Parse(QIStream& in, ParamFile* file)
     }
     if (c != '{')
     {
-        ErrorMessage("Config: '%c' encountered instead of '{'", c);
+        ReportConfigError("Config: '%c' encountered instead of '{'", c);
         return;
     }
     for (;;)
@@ -526,7 +546,7 @@ void ParamRawArray::Parse(QIStream& in, ParamFile* file)
         } // if subarray else
         if (c < 0)
         {
-            ErrorMessage("EOF encountered.");
+            ReportConfigError("EOF encountered.");
             return;
         }
         while (isspace(c))
@@ -540,7 +560,7 @@ void ParamRawArray::Parse(QIStream& in, ParamFile* file)
         // , or ; should follow
         if (c != ',' && c != ';')
         {
-            ErrorMessage("Config: '%c' encountered instead of ','", c);
+            ReportConfigError("Config: '%c' encountered instead of ','", c);
             return;
         }
     }
@@ -915,28 +935,84 @@ LSError ParamFile::Save(const char* name) const
     return f.error();
 }
 
+SRef<ParamFile> ParamFile::PrepareTyped(const char* name, std::string_view text)
+{
+    SCOPED_PERF_TIMER(Config, "Parse detached typed config");
+    const DetachedConfigParse detached;
+    try
+    {
+        SRef<ParamFile> file = new ParamFile;
+        file->SetName(name);
+        QIStream in;
+        in.init(text.data(), static_cast<int>(text.size()));
+        file->ParseEntries(in);
+        file->FinishTextParse(in);
+        if (!in.fail())
+            return file;
+    }
+    catch (const DetachedConfigParse::NeedsMainThread&)
+    {
+    }
+    return {};
+}
+
+void ParamFile::PublishPrepared()
+{
+    if (ConfigPathLoggingEnabled())
+    {
+        ConfigDebugPath fullPath;
+        ResolveConfigDebugPath(_name, fullPath);
+        LOG_DEBUG(Core, "ParamFile::Parse() - Loading config file: {}", fullPath);
+    }
+    _vars = CreateVariables();
+    InitEvaluator();
+    DoneEvaluator();
+#if DIAG_OPEN
+    if (_entries.Size() > 0)
+    {
+        ParamFileOpen++;
+        LOG_DEBUG(Core, "{}: Parsed paramfile {}", ParamFileOpen, (const char*)_name);
+    }
+#endif
+}
+
+EvaluatorFunctions* ParamFile::EvaluatorForExpression()
+{
+    DetachedConfigParse::RequireMainThread();
+    return DefaultEvalFunctions();
+}
+
+void ParamFile::ParseEntries(QIStream& in)
+{
+    std::optional<ParamLookupScope> lookup;
+    if (in.rest() >= 64 * 1024)
+        lookup.emplace();
+    ParamClass::Parse(in, this);
+}
+
+void ParamFile::FinishTextParse(QIStream& in)
+{
+    SetFile(this);
+    if (!in.fail() && !in.eof())
+        ReportConfigError("Config %s: some input after EndOfFile.", (const char*)_name);
+}
+
 void ParamFile::Parse(QIStream& in)
 {
     ParamLookupScope::Invalidate(this);
     _entries.Clear();
-    // read all class definitions
     DeleteVariables();
     _vars = CreateVariables();
     InitEvaluator();
-    // variable context defined - in this context all enum values are defined
     {
-        std::optional<ParamLookupScope> lookup;
-        if (in.rest() >= 64 * 1024)
-            lookup.emplace();
-        ParamClass::Parse(in, this);
+        struct EvaluatorContext
+        {
+            ParamFile& file;
+            ~EvaluatorContext() { file.DoneEvaluator(); }
+        } evaluator{*this};
+        ParseEntries(in);
     }
-    DoneEvaluator();
-    SetFile(this);
-    if (in.fail() || in.eof())
-    {
-        return;
-    }
-    ErrorMessage("Config %s: some input after EndOfFile.", (const char*)_name);
+    FinishTextParse(in);
 }
 
 void ParamFile::Reload()

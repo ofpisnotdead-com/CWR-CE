@@ -4,7 +4,9 @@
 #include <Poseidon/IO/PreprocC/Preproc.h>
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include "../Support/test_fixtures.hpp"
+#include <array>
 #include <fstream>
+#include <thread>
 #include <string.h>
 #include <string>
 
@@ -1088,4 +1090,68 @@ TEST_CASE("Plain config copy matches preprocessing", "[paramfile][preproc]")
     REQUIRE(control.Process(&expected, "plain-config.cpp"));
     REQUIRE(fast.Process(&actual, "plain-config.cpp", true));
     CHECK(std::string_view(actual.str(), actual.pcount()) == std::string_view(expected.str(), expected.pcount()));
+}
+
+TEST_CASE("Detached config accepts typed data across worker threads", "[paramfile][preproc]")
+{
+    constexpr std::string_view data = R"CFG(
+        class Base { count = 17; };
+        class Derived : Base { values[] = {1, 2.5, "test"}; };
+    )CFG";
+    std::array<SRef<ParamFile>, 4> configs;
+    std::array<std::jthread, 4> workers;
+    for (size_t i = 0; i < workers.size(); ++i)
+        workers[i] = std::jthread([&, i] { configs[i] = ParamFile::PrepareTyped("packed\\config.cpp", data); });
+    for (auto& worker : workers)
+        worker.join();
+    for (auto& config : configs)
+    {
+        REQUIRE(config.NotNull());
+        config->PublishPrepared();
+        const auto& derived = (*config) >> "Derived";
+        CHECK((derived >> "count").GetInt() == 17);
+        const auto& values = derived >> "values";
+        CHECK(values.GetSize() == 3);
+        CHECK(values[0].GetInt() == 1);
+        CHECK(values[1].GetFloat() == 2.5f);
+        CHECK(std::string_view(values[2].GetValue().Data()) == "test");
+    }
+}
+
+TEST_CASE("Detached config leaves evaluation and diagnostics to the calling thread", "[paramfile][preproc]")
+{
+    std::string_view input;
+    SECTION("implicit expression")
+    {
+        input = "answer = (40 + 2);";
+    }
+    SECTION("array expression")
+    {
+        input = "answers[] = {__EVAL(40 + 2)};";
+    }
+    SECTION("explicit expression")
+    {
+        input = "answer = __EVAL(40 + 2);";
+    }
+    SECTION("enum variables")
+    {
+        input = "enum Values { Answer };";
+    }
+    SECTION("exec")
+    {
+        input = "__EXEC(40 + 2)";
+    }
+    SECTION("malformed entry")
+    {
+        input = "class Base { value[] = 17; };";
+    }
+    SECTION("unknown base")
+    {
+        input = "class Derived : Missing {};";
+    }
+    SECTION("value used as base")
+    {
+        input = "Base = 1; class Derived : Base {};";
+    }
+    REQUIRE(ParamFile::PrepareTyped("packed\\config.cpp", input).IsNull());
 }
