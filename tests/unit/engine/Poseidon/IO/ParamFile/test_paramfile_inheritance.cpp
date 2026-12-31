@@ -1118,3 +1118,51 @@ TEST_CASE("Inherited lookup keeps hits and misses across cache growth", "[paramf
         CHECK(derived->FindEntry(absent.c_str()) == nullptr);
     }
 }
+
+TEST_CASE("Projected config fields keep inherited lookup order", "[paramfile][inherit]")
+{
+    ParamFile config;
+    auto* root = config.AddClass("Root");
+    root->Add("common", 11);
+    root->Add("inherited", 12);
+    auto* base = config.AddClass("Base");
+    base->SetBase(root);
+    auto* first = config.AddClass("First");
+    auto* second = config.AddClass("Second");
+    first->Add("Common", 21);
+    first->SetBase(base);
+    second->SetBase(base);
+
+    const char* names[] = {"COMMON", "inherited", "missing", "common"};
+    const Poseidon::ParamLookupScope::Fields projection(names, std::size(names));
+    const ParamEntry* result[std::size(names)];
+    CHECK_FALSE(projection.Resolve(*first, result, std::size(result)));
+
+    const Poseidon::ParamLookupScope lookup(config);
+    REQUIRE(projection.Resolve(*first, result, std::size(result)));
+    for (size_t i = 0; i < std::size(names); ++i)
+        CHECK(result[i] == first->FindEntry(names[i]));
+    CHECK(result[0] == first->FindEntryNoInheritance("common"));
+    CHECK(result[2] == nullptr);
+
+    REQUIRE(projection.Resolve(*second, result, std::size(result)));
+    for (size_t i = 0; i < std::size(names); ++i)
+        CHECK(result[i] == second->FindEntry(names[i]));
+    CHECK(result[0] == root->FindEntryNoInheritance("common"));
+
+    const auto* shared = projection.ResolveShared(*second);
+    REQUIRE(shared);
+    REQUIRE(projection.ResolveShared(*second) == shared);
+    for (size_t i = 0; i < std::size(names); ++i)
+        CHECK(shared[i] == result[i]);
+
+    const auto* overridden = projection.ResolveShared(*first);
+    REQUIRE(overridden);
+    CHECK(overridden[0] == first->FindEntryNoInheritance("common"));
+    CHECK(shared[0] == root->FindEntryNoInheritance("common"));
+
+    ParamFile other;
+    auto* foreign = other.AddClass("Foreign");
+    CHECK_FALSE(projection.Resolve(*foreign, result, std::size(result)));
+    CHECK(projection.ResolveShared(*foreign) == nullptr);
+}

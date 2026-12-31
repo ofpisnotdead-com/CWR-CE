@@ -1248,6 +1248,21 @@ static unsigned int ConfigNameHash(const char* key)
 #endif
 }
 
+struct ParamLookupScope::Fields::Names
+{
+    struct Hash
+    {
+        size_t operator()(const RStringB& name) const { return ConfigNameHash(name); }
+    };
+
+    struct Equal
+    {
+        bool operator()(const RStringB& a, const RStringB& b) const { return strcmpi(a, b) == 0; }
+    };
+
+    std::unordered_multimap<RStringB, size_t, Hash, Equal> slots;
+};
+
 struct ParamLookupScope::Index
 {
     struct HashInternedName
@@ -1327,6 +1342,8 @@ struct ParamLookupScope::Index
     std::unordered_map<const ParamClass*, ClassEntries> classes;
     std::unordered_map<const char*, RStringB> baseNames;
     std::unordered_map<const ParamClass*, BaseEntries> bases;
+    using FieldEntries = std::unordered_map<const ParamClass*, std::vector<const ParamEntry*>>;
+    std::unordered_map<std::shared_ptr<const Fields::Names>, FieldEntries> inheritedFields;
     std::unique_ptr<ParsedStringSlot[]> parsedStrings;
     size_t parsedStringCount = 0;
     const ParamClass* immutableConfig = nullptr;
@@ -1355,6 +1372,79 @@ void ParamLookupScope::Invalidate(const ParamClass* owner)
 {
     for (auto* scope = _current; scope; scope = scope->previous)
         scope->classes.erase(owner);
+}
+
+ParamLookupScope::Fields::Fields(const char* const* names, size_t count)
+{
+    auto slots = std::make_shared<Names>();
+    slots->slots.reserve(count);
+    for (size_t i = 0; i < count; ++i)
+        slots->slots.emplace(names[i], i);
+    _names = std::move(slots);
+}
+
+bool ParamLookupScope::Fields::Resolve(const ParamEntry& source, const ParamEntry** target, size_t count) const
+{
+    const auto* cls = source.GetClassInterface();
+    auto* scope = _current;
+    if (!scope || !scope->immutableConfig || !cls || cls->GetFile() != scope->immutableConfig ||
+        count != _names->slots.size())
+        return false;
+
+    auto& inherited = scope->inheritedFields[_names];
+    const auto collect = [&](const auto& self, const ParamClass& entry, const ParamEntry** fields,
+                             unsigned depth) -> bool
+    {
+        if (depth == 128)
+            return false;
+        if (const auto* base = static_cast<const ParamClass*>(entry._base))
+        {
+            auto match = inherited.find(base);
+            if (match == inherited.end())
+            {
+                if (base->GetFile() != scope->immutableConfig)
+                    return false;
+                std::vector<const ParamEntry*> values(count);
+                if (!self(self, *base, values.data(), depth + 1))
+                    return false;
+                match = inherited.emplace(base, std::move(values)).first;
+            }
+            std::copy(match->second.begin(), match->second.end(), fields);
+        }
+        else
+        {
+            std::fill_n(fields, count, nullptr);
+        }
+
+        for (int i = entry._entries.Size(); i-- > 0;)
+        {
+            const auto* field = static_cast<const ParamEntry*>(entry._entries[i]);
+            if (!field)
+                continue;
+            const auto [first, end] = _names->slots.equal_range(field->GetName());
+            for (auto slot = first; slot != end; ++slot)
+                fields[slot->second] = field;
+        }
+        return true;
+    };
+    return collect(collect, *cls, target, 0);
+}
+
+const ParamEntry* const* ParamLookupScope::Fields::ResolveShared(const ParamEntry& source) const
+{
+    const auto* cls = source.GetClassInterface();
+    auto* scope = _current;
+    if (!scope || !scope->immutableConfig || !cls || cls->GetFile() != scope->immutableConfig)
+        return nullptr;
+
+    auto& inherited = scope->inheritedFields[_names];
+    if (const auto found = inherited.find(cls); found != inherited.end())
+        return found->second.data();
+
+    std::vector<const ParamEntry*> values(_names->slots.size());
+    if (!Resolve(source, values.data(), values.size()))
+        return nullptr;
+    return inherited.emplace(cls, std::move(values)).first->second.data();
 }
 
 RStringB ParamLookupScope::InternString(const char* text)
