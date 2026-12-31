@@ -23,6 +23,7 @@
 #endif
 #include <Poseidon/Foundation/Strings/Bstring.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#include <Poseidon/Foundation/Common/Filenames.hpp>
 
 #include <Poseidon/Foundation/Common/Win.h>
 #include <Poseidon/IO/Filesystem/FileOps.hpp>
@@ -1456,35 +1457,41 @@ void QIFStreamB::ClearBanks()
     GFileBanks.Clear();
 }
 
-QFBank* QIFStreamB::AutoBank(const char* name)
+QFBank* BankReadView::Find(const char* name) const
 {
-    if (!*name)
+    const auto normalize = [](char c) { return Foundation::NormalizePathSeparator(myLower(c)); };
+    const char first = normalize(*name);
+    const auto find = [name, first, normalize](BankList& banks, int count) -> QFBank*
     {
-        return nullptr;
-    }
-    if (name[1] == ':')
-    {
-        return nullptr;
-    }
-    for (int i = 0; i < GFileBanks.Size(); i++)
-    {
-        QFBank& bank = GFileBanks[i];
-        if (!CmpStartStr(name, bank.GetPrefix()))
+        for (int i = 0; i < count; ++i)
         {
-            return &bank;
+            QFBank& bank = banks[i];
+            const char* prefix = bank.GetPrefix();
+            if (!*prefix || (first == normalize(*prefix) && !CmpStartStr(name + 1, prefix + 1)))
+                return &bank;
         }
-    }
-    return nullptr;
+        return nullptr;
+    };
+    if (auto* bank = find(_mounted, _mounted.Size()))
+        return bank;
+    return _pending ? find(*_pending, _pendingCount) : nullptr;
+}
+
+QFBank* QIFStreamB::AutoBank(const char* name, const BankReadView* banks)
+{
+    if (!*name || name[1] == ':')
+        return nullptr;
+    return banks ? banks->Find(name) : BankReadView(GFileBanks).Find(name);
 }
 
 QIFStreamB::QIFStreamB() : _bank(nullptr) {}
 
-void QIFStreamB::AutoOpen(const char* name, IQFBankContext* context)
+void QIFStreamB::AutoOpen(const char* name, IQFBankContext* context, const BankReadView* banks)
 {
     const char* name0 = name;
     if (GUseFileBanks)
     {
-        QFBank* bank = AutoBank(name);
+        QFBank* bank = AutoBank(name, banks);
         if (bank)
         {
             if (context && !context->IsAccessible(bank))
@@ -1548,7 +1555,7 @@ void QIFStreamB::AutoOpen(const char* name, IQFBankContext* context)
         std::string norm = NormalizeAddonBankPath(name0);
         if (!norm.empty())
         {
-            QFBank* bank = AutoBank(norm.c_str());
+            QFBank* bank = AutoBank(norm.c_str(), banks);
             if (bank)
             {
                 if (context && !context->IsAccessible(bank))
@@ -1576,11 +1583,11 @@ bool QIFStreamB::IsFromBank(const QFBank* bank) const
     return bank == _bank;
 }
 
-bool QIFStreamB::FileExist(const char* name, IQFBankContext* context)
+bool QIFStreamB::FileExist(const char* name, IQFBankContext* context, const BankReadView* banks)
 {
     if (GUseFileBanks)
     {
-        QFBank* bank = AutoBank(name);
+        QFBank* bank = AutoBank(name, banks);
         if (bank)
         {
             if (context && !context->IsAccessible(bank))
@@ -1629,7 +1636,7 @@ bool QIFStreamB::FileExist(const char* name, IQFBankContext* context)
         std::string norm = NormalizeAddonBankPath(name);
         if (!norm.empty())
         {
-            QFBank* bank = AutoBank(norm.c_str());
+            QFBank* bank = AutoBank(norm.c_str(), banks);
             if (bank && (!context || context->IsAccessible(bank)) &&
                 bank->FileExists(norm.c_str() + bank->GetPrefix().GetLength()))
             {
