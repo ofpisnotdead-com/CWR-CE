@@ -8,9 +8,12 @@
 #include <string.h>
 #include <string>
 #ifndef _WIN32
+#include <Poseidon/Foundation/Framework/Log.hpp>
+#include <spdlog/sinks/ostream_sink.h>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <system_error>
 #endif
 
@@ -1129,10 +1132,24 @@ TEST_CASE("ParamFile - Parse a file whose resolved path exceeds 512 bytes", "[pa
         std::ofstream out(configPath, std::ios::binary);
         out << "longPathValue = 7;\n";
     }
-    REQUIRE(fs::canonical(configPath).string().size() > 512);
+    const std::string canonicalPath = fs::canonical(configPath).string();
+    REQUIRE(canonicalPath.size() > 512);
+
+    std::ostringstream log;
+    spdlog::logger logger("Core", std::make_shared<spdlog::sinks::ostream_sink_mt>(log));
+    logger.set_level(spdlog::level::debug);
+    auto& coreLogger = LogDetail::g_loggers[static_cast<int>(Poseidon::Foundation::LogCategory::Core)];
+    struct RestoreLogger
+    {
+        spdlog::logger*& slot;
+        spdlog::logger* saved;
+        ~RestoreLogger() { slot = saved; }
+    } restore{coreLogger, coreLogger};
+    coreLogger = &logger;
 
     ParamFile pf;
     REQUIRE(pf.Parse(configPath.string().c_str()) == LSOK);
+    CHECK(log.str().find(canonicalPath) != std::string::npos);
 
     ParamEntry* value = pf.FindEntry("longPathValue");
     REQUIRE(value != nullptr);
