@@ -23,8 +23,11 @@ class ParamLookupScope
 
   public:
     ParamLookupScope();
+    explicit ParamLookupScope(const ParamClass& immutableConfig);
     ~ParamLookupScope();
     ParamLookupScope(const ParamLookupScope&) = delete;
     ParamLookupScope& operator=(const ParamLookupScope&) = delete;
+
+    static RStringB InternString(const char* text);
 };
 } // namespace Poseidon

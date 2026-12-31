@@ -1250,6 +1250,11 @@ static unsigned int ConfigNameHash(const char* key)
 
 struct ParamLookupScope::Index
 {
+    struct HashInternedName
+    {
+        size_t operator()(const RStringB& name) const { return std::hash<const char*>{}(name.Data()); }
+    };
+
     struct ClassEntries
     {
         struct Slot
@@ -1262,7 +1267,69 @@ struct ParamLookupScope::Index
         int indexed = 0;
     };
 
+    struct BaseEntries
+    {
+        struct Slot
+        {
+            const char* key = nullptr;
+            ParamEntry* value = nullptr;
+        };
+
+        std::vector<Slot> slots;
+        size_t used = 0;
+
+        static Slot& FindSlot(std::vector<Slot>& slots, const char* key)
+        {
+            uint64_t hash = reinterpret_cast<uintptr_t>(key) >> 3;
+            hash = (hash ^ (hash >> 15)) * 0x9e3779b97f4a7c15ull;
+            const size_t mask = slots.size() - 1;
+            size_t pos = (hash ^ (hash >> 32)) & mask;
+            while (slots[pos].key && slots[pos].key != key)
+                pos = (pos + 1) & mask;
+            return slots[pos];
+        }
+
+        const Slot* Find(const char* key)
+        {
+            if (slots.empty())
+                return nullptr;
+            const auto& slot = FindSlot(slots, key);
+            return slot.key ? &slot : nullptr;
+        }
+
+        void Add(const char* key, ParamEntry* value)
+        {
+            if (slots.empty())
+                slots.resize(8);
+            else if (used == slots.size() / 2)
+            {
+                std::vector<Slot> expanded(slots.size() * 2);
+                for (const auto& entry : slots)
+                    if (entry.key)
+                        FindSlot(expanded, entry.key) = entry;
+                slots.swap(expanded);
+            }
+            auto& slot = FindSlot(slots, key);
+            used += !slot.key;
+            slot = {key, value};
+        }
+    };
+
+    struct ParsedStringSlot
+    {
+        size_t hash = 0;
+        RStringB value;
+    };
+
+    static constexpr size_t ParsedStringLimit = 4096;
+    static constexpr size_t ParsedStringSlots = ParsedStringLimit * 2;
+
     std::unordered_map<const ParamClass*, ClassEntries> classes;
+    std::unordered_map<const char*, RStringB> baseNames;
+    std::unordered_map<const ParamClass*, BaseEntries> bases;
+    std::unique_ptr<ParsedStringSlot[]> parsedStrings;
+    size_t parsedStringCount = 0;
+    const ParamClass* immutableConfig = nullptr;
     Index* previous = nullptr;
 };
 
@@ -1274,6 +1341,11 @@ ParamLookupScope::ParamLookupScope() : _index(std::make_unique<Index>())
     _current = _index.get();
 }
 
+ParamLookupScope::ParamLookupScope(const ParamClass& immutableConfig) : ParamLookupScope()
+{
+    _index->immutableConfig = &immutableConfig;
+}
+
 ParamLookupScope::~ParamLookupScope()
 {
     _current = _index->previous;
@@ -1283,6 +1355,38 @@ void ParamLookupScope::Invalidate(const ParamClass* owner)
 {
     for (auto* scope = _current; scope; scope = scope->previous)
         scope->classes.erase(owner);
+}
+
+RStringB ParamLookupScope::InternString(const char* text)
+{
+    if (!_current || !text)
+        return RStringB(text);
+
+    auto& strings = _current->parsedStrings;
+    if (!strings)
+        strings = std::make_unique<Index::ParsedStringSlot[]>(Index::ParsedStringSlots);
+
+    const size_t hash = std::hash<std::string_view>{}(std::string_view(text)) | 1;
+    constexpr size_t mask = Index::ParsedStringSlots - 1;
+    size_t index = (hash >> 1) & mask;
+    for (int probes = 0; probes < 16; ++probes, index = (index + 1) & mask)
+    {
+        auto& slot = strings[index];
+        if (slot.hash == hash && strcmp(slot.value.Data(), text) == 0)
+            return slot.value;
+        if (slot.hash == 0)
+        {
+            RStringB value(text);
+            if (_current->parsedStringCount < Index::ParsedStringLimit)
+            {
+                slot.hash = hash;
+                slot.value = value;
+                ++_current->parsedStringCount;
+            }
+            return value;
+        }
+    }
+    return RStringB(text);
 }
 
 int ParamClass::FindIndex(const RStringB& name) const
@@ -1366,6 +1470,23 @@ ParamEntry* ParamClass::Find(const RStringB& name, bool parent, bool base, IPara
     }
     if (base && _base != nullptr)
     {
+        if (auto* index = ParamLookupScope::_current;
+            index && index->immutableConfig && !parent && &visible == &DefaultAccess)
+        {
+            auto found = index->bases.find(_base);
+            if (found != index->bases.end() || _base->GetFile() == index->immutableConfig)
+            {
+                if (found == index->bases.end())
+                    found = index->bases.try_emplace(_base).first;
+                auto& entries = found->second;
+                if (const auto* slot = entries.Find(name.Data()))
+                    return slot->value;
+                ParamEntry* entry = _base->Find(name, false, true, visible);
+                index->baseNames.try_emplace(name.Data(), name);
+                entries.Add(name.Data(), entry);
+                return entry;
+            }
+        }
         return _base->Find(name, parent, base, visible);
     }
     if (parent && _parent != nullptr)
@@ -1433,7 +1554,10 @@ bool ParamClass::CheckVisible(IParamVisibleTest& visible) const
 
 const ParamEntry& ParamClass::operator>>(const char* name) const
 {
-    const ParamEntry* entry = FindEntry(name, DefaultAccess);
+    const auto* scope = ParamLookupScope::_current;
+    const ParamEntry* entry = scope && scope->immutableConfig && GetFile() == scope->immutableConfig
+                                  ? FindEntry(ParamLookupScope::InternString(name), DefaultAccess)
+                                  : FindEntry(name, DefaultAccess);
     if (entry)
     {
         return *entry;
@@ -1728,7 +1852,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
         {
             // "class" may be forgotten now
             GetAlphaWord(word, sizeof(word), in);
-            ParamClass* section = new ParamClass(word);
+            ParamClass* section = new ParamClass(ParamLookupScope::InternString(word));
             section->_parent = this;
             // section header
             int c = in.get();
@@ -1741,7 +1865,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                 // base class
                 WordBuf base;
                 GetAlphaWord(base, sizeof(base), in);
-                ParamEntry* entry = Find(base, true, true, DefaultAccess); // search parents and bases of my parent
+                ParamEntry* entry = Find(ParamLookupScope::InternString(base), true, true, DefaultAccess);
                 if (!entry)
                 {
                     ErrorMessage("%s: Undefined base class '%s'", (const char*)GetContext(word), (const char*)base);
@@ -1866,7 +1990,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
             if (c == '[')
             {
                 // word is array name
-                ParamArray* array = new ParamArray(word);
+                ParamArray* array = new ParamArray(ParamLookupScope::InternString(word));
                 c = in.get();
                 while (isspace(c))
                 {
@@ -1914,7 +2038,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                     ErrorMessage("'%s': '%c' encountered instead of '='", (const char*)GetContext(word), c);
                     return;
                 }
-                RStringB valueName = word;
+                RStringB valueName = ParamLookupScope::InternString(word);
                 c = in.get();
                 while (isspace(c))
                 {
@@ -1968,7 +2092,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                 if (!value)
                 {
                     value = new ParamValue(valueName);
-                    value->SetValue(word);
+                    value->SetValue(ParamLookupScope::InternString(word));
                 }
 
                 // SetFile is done recursively at the end of parsing

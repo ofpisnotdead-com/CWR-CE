@@ -519,7 +519,7 @@ void ParamRawArray::Parse(QIStream& in, ParamFile* file)
                     }
                     else
                     {
-                        AddValue(word);
+                        AddValue(ParamLookupScope::InternString(word));
                     }
                 }
             }
