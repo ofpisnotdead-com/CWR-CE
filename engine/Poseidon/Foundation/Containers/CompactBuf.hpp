@@ -1,5 +1,7 @@
 #pragma once
 
+#include <type_traits>
+
 #include <Poseidon/Foundation/Containers/TypeOpts.hpp>
 #include <Poseidon/Foundation/Containers/ConstructTraitsModern.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
@@ -19,17 +21,45 @@ class CompactBuffer
     mutable int _count;
 
   public:
-    int AddRef() const { return ++_count; }
+    int AddRef() const
+    {
+        if constexpr (std::is_same_v<Type, char>)
+            return __atomic_add_fetch(&_count, 1, __ATOMIC_RELAXED);
+        else
+            return ++_count;
+    }
     int Release() const
     {
-        int ret = --_count;
+        int ret;
+        if constexpr (std::is_same_v<Type, char>)
+            ret = __atomic_sub_fetch(&_count, 1, __ATOMIC_ACQ_REL);
+        else
+            ret = --_count;
         if (ret == 0)
         {
             Delete();
         }
         return ret;
     }
-    int RefCounter() const { return _count; }
+    int RefCounter() const
+    {
+        if constexpr (std::is_same_v<Type, char>)
+            return __atomic_load_n(&_count, __ATOMIC_ACQUIRE);
+        else
+            return _count;
+    }
+
+    bool TryReleaseShared() const
+    {
+        static_assert(std::is_same_v<Type, char>);
+        int count = __atomic_load_n(&_count, __ATOMIC_RELAXED);
+        while (count > 2)
+        {
+            if (__atomic_compare_exchange_n(&_count, &count, count - 1, true, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+                return true;
+        }
+        return false;
+    }
 
   private:
     int _size;

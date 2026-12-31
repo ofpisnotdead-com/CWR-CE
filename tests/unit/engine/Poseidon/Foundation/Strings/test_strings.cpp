@@ -7,7 +7,10 @@
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Strings/Bstring.hpp>
+#include <array>
 #include <cstring>
+#include <thread>
+#include <string>
 
 using Catch::Matchers::Equals;
 
@@ -79,6 +82,46 @@ TEST_CASE("RString - Copy and Reference Counting", "[strings]")
         REQUIRE(str2.GetRefCount() == 3);
         REQUIRE(str3.GetRefCount() == 3);
     }
+}
+
+TEST_CASE("Interned string identity survives concurrent lookup and release", "[strings]")
+{
+    constexpr auto name = "ConcurrentStringBankName";
+    constexpr auto insensitiveName = "concurrentstringbankname";
+    const auto exercise = [&]
+    {
+        const RStringB canonical(name);
+        const RStringIB canonicalInsensitive(name);
+        std::array<std::jthread, 4> workers;
+        std::array<bool, 4> canonicalMatches{};
+        for (size_t i = 0; i < workers.size(); ++i)
+        {
+            workers[i] = std::jthread(
+                [&, i]
+                {
+                    bool matches = true;
+                    for (int j = 0; j < 256; ++j)
+                    {
+                        const auto distinct = std::to_string(i) + "-string-bank-worker-" + std::to_string(j);
+                        const RStringB unique(distinct.c_str());
+                        const RStringB repeat(name);
+                        const RStringIB repeatInsensitive(insensitiveName);
+                        matches &= repeat == canonical && repeatInsensitive == canonicalInsensitive &&
+                                   std::string_view(unique.Data()) == distinct;
+                    }
+                    canonicalMatches[i] = matches;
+                });
+        }
+        for (auto& worker : workers)
+            worker.join();
+        for (bool matches : canonicalMatches)
+            CHECK(matches);
+        CHECK(canonical.GetRefCount() == 2);
+        CHECK(canonicalInsensitive.GetRefCount() == 2);
+    };
+    exercise();
+    CHECK(RStringBank::IsNull(Poseidon::Foundation::GetStringBank().Get(name)));
+    CHECK(RStringBankI::IsNull(Poseidon::Foundation::GetStringBankI().Get(insensitiveName)));
 }
 
 TEST_CASE("RString - Copy-on-Write", "[strings]")
