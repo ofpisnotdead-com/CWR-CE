@@ -878,23 +878,32 @@ void ParamClass::SerializeBin(SerializeBinStream& f)
             if (id == idClass)
             {
                 ParamClass* cls = new ParamClass();
+                SRef<ParamEntry> owned = cls;
                 cls->_parent = this;
                 cls->SerializeBin(f);
-                _entries.Add(cls);
+                _entries.Add(owned);
             }
             else if (id == idArray)
             {
-                ParamArray* array = new ParamArray("");
+                SRef<ParamEntry> array = new ParamArray("");
                 array->SerializeBin(f);
                 _entries.Add(array);
             }
             else // value
             {
-                ParamEntry* entry = CreateParamValue(f);
+                SRef<ParamEntry> entry = CreateParamValue(f);
                 entry->SerializeBin(f);
                 if (entry->GetName() == GetAccessString())
                 {
+                    if (!entry->IsIntValue())
+                    {
+                        DetachedConfigParse::RequireMainThread();
+                    }
                     _access = (ParamAccessMode)entry->GetInt();
+                    if (_access <= PADefault)
+                    {
+                        DetachedConfigParse::RequireMainThread();
+                    }
                     DoAssert(_access > PADefault);
                 }
                 _entries.Add(entry);
@@ -1081,16 +1090,7 @@ bool ParamFile::ParseBin(const char* name)
 
     SetFile(this);
 
-    LoadVariables(f);
-
-#if DIAG_OPEN
-    if (_entries.Size() > 0)
-    {
-        ParamFileOpen++;
-        LOG_DEBUG(Core, "{}: Parsed paramfile {}", ParamFileOpen, name);
-    }
-#endif
-
+    LoadBinaryVariables(f, name);
     return f.GetError() == SerializeBinStream::EOK;
 }
 
@@ -1114,17 +1114,59 @@ bool ParamFile::ParseBin(QFBank& bank, const char* name)
 
     SetFile(this);
 
-    LoadVariables(f);
+    LoadBinaryVariables(f, name);
+    return f.GetError() == SerializeBinStream::EOK;
+}
 
+SRef<ParamFile> ParamFile::PrepareBinary(const char* name, QIStream& in)
+{
+    static constexpr char version4[] = {'\0', 'r', 'a', 'P', 4, '\0', '\0', '\0'};
+    if (in.rest() < static_cast<int>(sizeof(version4)) || std::memcmp(in.act(), version4, sizeof(version4)) != 0)
+    {
+        return {};
+    }
+
+    SCOPED_PERF_TIMER(Config, "Decode prepared binary config");
+    const DetachedConfigParse detached;
+    try
+    {
+        SRef<ParamFile> file = new ParamFile;
+        file->SetName(name);
+        SerializeBinStream stream(&in);
+        const ParamLookupScope lookup;
+        file->SerializeBin(stream);
+        if (in.fail() || in.rest() < 4 || stream.GetError() != SerializeBinStream::EOK)
+        {
+            return {};
+        }
+        file->SetFile(file);
+        return file;
+    }
+    catch (const DetachedConfigParse::NeedsMainThread&)
+    {
+        return {};
+    }
+}
+
+void ParamFile::PublishPreparedBinary(const char* name, std::string_view variables)
+{
+    QIStream in(variables.data(), static_cast<int>(variables.size()));
+    SerializeBinStream stream(&in);
+    LoadBinaryVariables(stream, name);
+}
+
+void ParamFile::LoadBinaryVariables(SerializeBinStream& stream, const char* name)
+{
+    LoadVariables(stream);
 #if DIAG_OPEN
     if (_entries.Size() > 0)
     {
         ParamFileOpen++;
         LOG_DEBUG(Core, "{}: Parsed paramfile {}", ParamFileOpen, name);
     }
+#else
+    (void)name;
 #endif
-
-    return f.GetError() == SerializeBinStream::EOK;
 }
 
 bool ParamFile::SaveBin(const char* name)
