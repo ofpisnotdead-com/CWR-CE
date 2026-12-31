@@ -1,3 +1,4 @@
+#include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -252,6 +253,7 @@ static bool LoadBanksCallback(RStringB dir, void* context)
 
 static void LoadBanksEx(const char* path, bool emptyPrefix, bool parseConfig = false)
 {
+    SCOPED_PERF_TIMER(Config, "Mount banks and read addon configs");
     LoadBanksContext ctx;
     ctx.path = path;
     ctx.emptyPrefix = emptyPrefix;

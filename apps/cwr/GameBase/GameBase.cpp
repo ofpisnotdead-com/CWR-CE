@@ -1,3 +1,4 @@
+#include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 #include <Poseidon/Foundation/Platform/VersionNo.h>
 #include "GameBase.hpp"
 #include <Poseidon/Foundation/Platform/InitBridge.hpp>
@@ -221,6 +222,7 @@ bool GameBase::ParseCommandLine(const char* commandLine)
 
 bool GameBase::ReadConfiguration()
 {
+    SCOPED_PERF_TIMER(Config, "Startup configuration");
     LOG_INFO(Config, "Initializing configuration system...");
 
     // Config: in-process defaults → CLI overrides.
@@ -272,6 +274,7 @@ int GameBase::RunBootstrap(int argc, char** argv, const char* commandLine)
 
 bool GameBase::InitializeEngineCore()
 {
+    SCOPED_PERF_TIMER(Core, "Startup engine core");
     OnPreEngineInit();
 
     GUseFileBanks = true;
