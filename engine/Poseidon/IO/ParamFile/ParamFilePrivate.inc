@@ -27,7 +27,7 @@ static bool GetWord(char* buf, int bufSize, QIStream& in, const char* termin, bo
             {
                 // Unterminated string: stop at end of input rather than spinning here,
                 // since QIStream::get keeps returning EOF without advancing the cursor.
-                ErrorMessage("Config: End of file encountered inside a string");
+                ReportConfigError("Config: End of file encountered inside a string");
                 return len > 0;
             }
             if (c == '"')
@@ -41,7 +41,7 @@ static bool GetWord(char* buf, int bufSize, QIStream& in, const char* termin, bo
             }
             if (c == '\n' || c == '\r')
             {
-                ErrorMessage("Config: End of line encountered after %s", buf);
+                ReportConfigError("Config: End of line encountered after %s", buf);
             }
             if (len < bufSize - 1)
             {
@@ -71,7 +71,7 @@ static bool GetWord(char* buf, int bufSize, QIStream& in, const char* termin, bo
                 }
                 if (!strchr(termin, c))
                 {
-                    ErrorMessage("Config: '%c' after %s", c, buf);
+                    ReportConfigError("Config: '%c' after %s", c, buf);
                 }
                 else
                 {
@@ -414,16 +414,16 @@ class ParamArrayValueSpec : public IParamArrayValue, public ParamRawValueSpec
     const IParamArrayValue* GetItem(int i) const override { return nullptr; }
     int GetItemCount() const override
     {
-        ErrorMessage(EMError, "Value not an array.");
+        ReportConfigError(EMError, "Value not an array.");
         return 0;
     }
 
-    void AddValue(float val) override { ErrorMessage(EMError, "Value not an array."); }
-    void AddValue(int val) override { ErrorMessage(EMError, "Value not an array."); }
-    void AddValue(const RStringB& val) override { ErrorMessage(EMError, "Value not an array."); }
+    void AddValue(float val) override { ReportConfigError(EMError, "Value not an array."); }
+    void AddValue(int val) override { ReportConfigError(EMError, "Value not an array."); }
+    void AddValue(const RStringB& val) override { ReportConfigError(EMError, "Value not an array."); }
     IParamArrayValue* AddArrayValue() override
     {
-        ErrorMessage(EMError, "Value not an array.");
+        ReportConfigError(EMError, "Value not an array.");
         return nullptr;
     }
 

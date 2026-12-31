@@ -1,6 +1,7 @@
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
 #include <Poseidon/IO/ParamFile/ParamWord.hpp>
 #include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
+#include <Poseidon/IO/ParamFile/DetachedConfigParse.hpp>
 #include <algorithm>
 #include <cstdint>
 #include <string_view>
@@ -54,7 +55,7 @@ static bool GetWord(char* buf, int bufSize, QIStream& in, const char* termin, bo
             {
                 // Unterminated string: stop at end of input rather than spinning here,
                 // since QIStream::get keeps returning EOF without advancing the cursor.
-                ErrorMessage("Config: End of file encountered inside a string");
+                ReportConfigError("Config: End of file encountered inside a string");
                 return len > 0;
             }
             if (c == '"')
@@ -68,7 +69,7 @@ static bool GetWord(char* buf, int bufSize, QIStream& in, const char* termin, bo
             }
             if (c == '\n' || c == '\r')
             {
-                ErrorMessage("Config: End of line encountered after %s", buf);
+                ReportConfigError("Config: End of line encountered after %s", buf);
             }
             if (len < bufSize - 1)
             {
@@ -98,7 +99,7 @@ static bool GetWord(char* buf, int bufSize, QIStream& in, const char* termin, bo
                 }
                 if (!strchr(termin, c))
                 {
-                    ErrorMessage("Config: '%c' after %s", c, buf);
+                    ReportConfigError("Config: '%c' after %s", c, buf);
                 }
                 else
                 {
@@ -183,7 +184,7 @@ ParamEntry::ParamEntry(const RStringB& name)
 
 inline void NotClass(const char* cName, const char* eName)
 {
-    ErrorMessage(EMError, "'%s' is not a class ('%s' accessed)", cName, eName);
+    ReportConfigError(EMError, "'%s' is not a class ('%s' accessed)", cName, eName);
 }
 
 inline void NotClass(const char* cName)
@@ -463,22 +464,22 @@ class ParamRawValueInt
 
 void ParamEntry::SetValue(int index, const RStringB& string)
 {
-    ErrorMessage(EMError, "SetValue: '%s' not an array", (const char*)GetContext());
+    ReportConfigError(EMError, "SetValue: '%s' not an array", (const char*)GetContext());
 }
 
 void ParamEntry::SetValue(int index, float val)
 {
-    ErrorMessage(EMError, "SetValue: '%s' not an array", (const char*)GetContext());
+    ReportConfigError(EMError, "SetValue: '%s' not an array", (const char*)GetContext());
 }
 
 void ParamEntry::SetValue(int index, int val)
 {
-    ErrorMessage(EMError, "SetValue: '%s' not an array", (const char*)GetContext());
+    ReportConfigError(EMError, "SetValue: '%s' not an array", (const char*)GetContext());
 }
 
 int ParamEntry::GetSize() const
 {
-    ErrorMessage(EMError, "Size: '%s' not an array", (const char*)GetContext());
+    ReportConfigError(EMError, "Size: '%s' not an array", (const char*)GetContext());
     return 0;
 }
 
@@ -559,16 +560,16 @@ class ParamArrayValueSpec : public IParamArrayValue, public ParamRawValueSpec
     const IParamArrayValue* GetItem(int i) const override { return nullptr; }
     int GetItemCount() const override
     {
-        ErrorMessage(EMError, "Value not an array.");
+        ReportConfigError(EMError, "Value not an array.");
         return 0;
     }
 
-    void AddValue(float val) override { ErrorMessage(EMError, "Value not an array."); }
-    void AddValue(int val) override { ErrorMessage(EMError, "Value not an array."); }
-    void AddValue(const RStringB& val) override { ErrorMessage(EMError, "Value not an array."); }
+    void AddValue(float val) override { ReportConfigError(EMError, "Value not an array."); }
+    void AddValue(int val) override { ReportConfigError(EMError, "Value not an array."); }
+    void AddValue(const RStringB& val) override { ReportConfigError(EMError, "Value not an array."); }
     IParamArrayValue* AddArrayValue() override
     {
-        ErrorMessage(EMError, "Value not an array.");
+        ReportConfigError(EMError, "Value not an array.");
         return nullptr;
     }
 
@@ -1093,7 +1094,7 @@ const IParamArrayValue& ParamEntry::operator[](int index) const
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
     const static ParamArrayValue nil("");
 #pragma clang diagnostic pop
-    ErrorMessage(EMError, "[]: '%s' not an array", (const char*)GetContext());
+    ReportConfigError(EMError, "[]: '%s' not an array", (const char*)GetContext());
     return nil;
 }
 
@@ -1134,7 +1135,7 @@ IParamArrayValue& ParamRawArray::GetValue(int i) const
 {
     if (i >= _value.Size())
     {
-        // ErrorMessage(EMError,"Config: '%s' does not have %d entries.",(const char *)GetName(),i+1);
+        // ReportConfigError(EMError,"Config: '%s' does not have %d entries.",(const char *)GetName(),i+1);
         return *_value[0];
     }
     return *_value[i];
@@ -1613,7 +1614,7 @@ const ParamClass* ParamClass::GetClass(const RStringB& name) const
     ParamClass* section = dynamic_cast<ParamClass*>(entry);
     if (!section)
     {
-        ErrorMessage(EMError, "No section '%s' in '%s'", (const char*)name, (const char*)GetName());
+        ReportConfigError(EMError, "No section '%s' in '%s'", (const char*)name, (const char*)GetName());
         return &GetParamEntryError();
     }
     return section;
@@ -1808,7 +1809,8 @@ void ParamClass::NewEntry(ParamEntry* entry, bool guaranteedUnique)
     {
         Fail("Entry already exists");
         ParamEntry* entry = _entries[index];
-        ErrorMessage("Config: '%s' already defined in '%s'.", (const char*)entry->GetName(), (const char*)GetName());
+        ReportConfigError("Config: '%s' already defined in '%s'.", (const char*)entry->GetName(),
+                          (const char*)GetName());
         _entries[index] = entry;
     }
     _entries.Add(entry);
@@ -1894,6 +1896,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
             // "class" may be forgotten now
             GetAlphaWord(word, sizeof(word), in);
             ParamClass* section = new ParamClass(ParamLookupScope::InternString(word));
+            newEntry = section;
             section->_parent = this;
             // section header
             int c = in.get();
@@ -1909,7 +1912,8 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                 ParamEntry* entry = Find(ParamLookupScope::InternString(base), true, true, DefaultAccess);
                 if (!entry)
                 {
-                    ErrorMessage("%s: Undefined base class '%s'", (const char*)GetContext(word), (const char*)base);
+                    ReportConfigError("%s: Undefined base class '%s'", (const char*)GetContext(word),
+                                      (const char*)base);
                     return;
                 }
                 section->_base = dynamic_cast<ParamClass*>(entry);
@@ -1917,6 +1921,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                 // value; the class is then kept without a base.
                 if (!section->_base)
                 {
+                    DetachedConfigParse::RequireMainThread();
                     LOG_WARN(Core, "{}: '{}' is not class, ignoring the base", (const char*)GetContext(word),
                              (const char*)base);
                 }
@@ -1927,14 +1932,13 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
             {
                 if (!isspace(c))
                 {
-                    ErrorMessage("%s: '%c' encountered instead of '{'", (const char*)GetContext(), c);
+                    ReportConfigError("%s: '%c' encountered instead of '{'", (const char*)GetContext(), c);
                     return;
                 }
                 c = in.get();
             }
             // parse section content
             section->Parse(in, file);
-            newEntry = section;
         }
         else if (!strcmp(word, "enum"))
         {
@@ -1948,7 +1952,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
             {
                 if (!isspace(c))
                 {
-                    ErrorMessage("%s: '%c' encountered instead of '{'", (const char*)GetContext(), c);
+                    ReportConfigError("%s: '%c' encountered instead of '{'", (const char*)GetContext(), c);
                     return;
                 }
                 c = in.get();
@@ -1989,7 +1993,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
             }
             else
             {
-                ErrorMessage("%s: '%c' encountered instead of '}'", (const char*)GetContext(), c);
+                ReportConfigError("%s: '%c' encountered instead of '}'", (const char*)GetContext(), c);
                 return;
             }
         }
@@ -2001,7 +2005,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
             {
                 if (!isspace(c))
                 {
-                    ErrorMessage("%s: '%c' encountered instead of '('", (const char*)GetContext(), c);
+                    ReportConfigError("%s: '%c' encountered instead of '('", (const char*)GetContext(), c);
                     return;
                 }
                 c = in.get();
@@ -2019,7 +2023,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
             }
             else
             {
-                ErrorMessage("%s: '%c' encountered instead of ')'", (const char*)GetContext(), c);
+                ReportConfigError("%s: '%c' encountered instead of ')'", (const char*)GetContext(), c);
                 return;
             }
             file->ExecuteInternal(word);
@@ -2032,6 +2036,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
             {
                 // word is array name
                 ParamArray* array = new ParamArray(ParamLookupScope::InternString(word));
+                newEntry = array;
                 c = in.get();
                 while (isspace(c))
                 {
@@ -2039,7 +2044,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                 }
                 if (c != ']')
                 {
-                    ErrorMessage("Config: %s: '%c' encountered instead of ']'", (const char*)GetContext(word), c);
+                    ReportConfigError("Config: %s: '%c' encountered instead of ']'", (const char*)GetContext(word), c);
                     return;
                 }
                 c = in.get();
@@ -2049,7 +2054,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                 }
                 if (c != '=')
                 {
-                    ErrorMessage("Config: %s: '%c' encountered instead of '='", (const char*)GetContext(word), c);
+                    ReportConfigError("Config: %s: '%c' encountered instead of '='", (const char*)GetContext(word), c);
                     return;
                 }
                 array->Parse(in, file);
@@ -2060,10 +2065,10 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                 }
                 if (c != ';')
                 {
-                    ErrorMessage("%s: '%c' encountered instead of ';'", (const char*)GetContext(array->GetName()), c);
+                    ReportConfigError("%s: '%c' encountered instead of ';'", (const char*)GetContext(array->GetName()),
+                                      c);
                     return;
                 }
-                newEntry = array;
             }
             else
             {
@@ -2076,7 +2081,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                     char errorContext[1024];
                     GetWord(errorContext, sizeof(errorContext), in, "\n");
                     RptF("Error context %s", errorContext);
-                    ErrorMessage("'%s': '%c' encountered instead of '='", (const char*)GetContext(word), c);
+                    ReportConfigError("'%s': '%c' encountered instead of '='", (const char*)GetContext(word), c);
                     return;
                 }
                 RStringB valueName = ParamLookupScope::InternString(word);
@@ -2092,7 +2097,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                 c = in.get();
                 if (c != ';' && c != '\n' && c != '\r')
                 {
-                    ErrorMessage("'%s': '%c' encountered instead of ';'", (const char*)GetContext(valueName), c);
+                    ReportConfigError("'%s': '%c' encountered instead of ';'", (const char*)GetContext(valueName), c);
                     return;
                 }
 
@@ -2155,7 +2160,7 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
             }
             else
             {
-                ErrorMessage("%s: Member already defined.", (const char*)GetContext(newEntry->GetName()));
+                ReportConfigError("%s: Member already defined.", (const char*)GetContext(newEntry->GetName()));
             }
         }
     }
@@ -2262,8 +2267,8 @@ void ParamClass::UpdateEntries(const ParamClass& source, ParamClass* ownedSource
                 ParamEntry* baseEntry = Find(srcCls->_base->GetName(), true, true, DefaultAccess);
                 if (!baseEntry || !baseEntry->IsClass())
                 {
-                    ErrorMessage("%s: Cannot find base class '%s'", (const char*)GetContext(),
-                                 (const char*)srcCls->_base->GetName());
+                    ReportConfigError("%s: Cannot find base class '%s'", (const char*)GetContext(),
+                                      (const char*)srcCls->_base->GetName());
                     return;
                 }
                 // check if changing base is enabled
