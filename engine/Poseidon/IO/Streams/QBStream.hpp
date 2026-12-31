@@ -8,6 +8,7 @@
 #include <Poseidon/IO/Streams/QStream.hpp>
 #include <Poseidon/IO/Streams/FileInfo.h>
 #include <cstdint>
+#include <string>
 
 #ifndef _WIN32
 #include <Poseidon/IO/Filesystem/DirScanner.hpp>
@@ -87,6 +88,19 @@ class BankList : public AutoArray<QFBank>
 };
 
 extern BankList GFileBanks;
+
+enum class BankReadErrors
+{
+    Report,
+    Quiet
+};
+
+struct BankFileBytes
+{
+    std::string stored;
+    int method = 0;
+    int unpackedSize = 0;
+};
 
 class BankReadView
 {
@@ -223,6 +237,8 @@ class QFBank
     //! set true when an attempt to open (DoOpen) failed
     bool _error;
 
+    const FileInfoO* FindMappedFile(const char* name) const;
+    const char* MappedPayload(const FileInfoO& info) const;
     static QFBankFunctions* _defaultFunctions;
     static void SetDefaultFunctions(QFBankFunctions* f) { _defaultFunctions = f; }
 
@@ -279,6 +295,9 @@ class QFBank
     const RString& GetProperty(const RString& name) const;
 
     const FileInfoO& FindFileInfo(const char* name) const;
+    Ref<IFileBuffer> ReadMapped(const char* name, BankFileBytes* witness = nullptr,
+                                BankReadErrors errors = BankReadErrors::Report) const;
+    bool MatchesMapped(const char* name, const BankFileBytes& witness) const;
     bool FileExists(const char* name) const;
     // low level access to bank
     void Read(char* buf, long size, const char* name) const; // read raw bytes from bank
