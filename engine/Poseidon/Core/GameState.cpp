@@ -1,3 +1,9 @@
+#include <algorithm>
+#include <atomic>
+#include <Poseidon/Core/TaskPool.hpp>
+#include <Poseidon/IO/ParamFile/ConfigEvaluationScope.hpp>
+#include <Poseidon/IO/PreprocC/PreprocC.hpp>
+#include <vector>
 #include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -173,16 +179,17 @@ static void LoadBanks(const char* path, const char* fullPath, bool emptyPrefix, 
     }
     RString bankPrefix = RString(path) + PATH_SEP_STR;
     const char* langSuffix = GetLanguagePboSuffix(GLanguage);
-    for (int i = 0; i < bankNames.Size(); i++)
+    std::vector<RString> names;
+    for (int i = 0; i < bankNames.Size(); ++i)
     {
-        const RString& bName = bankNames[i];
-        // Skip base PBO when language-specific variant exists (e.g., skip "1985" when "1985.cz" exists)
-        if (langSuffix)
-        {
-            RString langVariant = bName + RString(".") + RString(langSuffix);
-            if (bankNames.Find(langVariant) >= 0)
-                continue;
-        }
+        const RString& name = bankNames[i];
+        if (langSuffix && bankNames.Find(name + RString(".") + RString(langSuffix)) >= 0)
+            continue;
+        names.push_back(name);
+    }
+
+    const auto prefixOf = [&](const RString& bName)
+    {
         RString prefix;
         if (emptyPrefix)
         {
@@ -214,23 +221,166 @@ static void LoadBanks(const char* path, const char* fullPath, bool emptyPrefix, 
                 prefix = buf;
             }
         }
-        RString prefixPath = prefix + PATH_SEP_STR;
-        if (QIFStreamB::AutoBank(prefixPath))
+        return prefix + PATH_SEP_STR;
+    };
+
+    const RString bankPath = RString(fullPath) + PATH_SEP_STR;
+    Ref<CheckAddonContext> context = new CheckAddonContext;
+    context->productList = ProductList;
+    context->encryptionRequired = parseConfig && AppConfig::Instance().RequireEncryptedAddons();
+    const auto mount = [&](const RString& name)
+    {
+        if (!QIFStreamB::AutoBank(prefixOf(name)))
+            GFileBanks.Load(bankPath, bankPrefix, name, emptyPrefix, CheckProductCallback,
+                            parseConfig ? ParseAddonConfigCallback : nullptr, context);
+    };
+
+    auto* pool = GetGlobalTaskPool();
+    if (!parseConfig || !pool || pool->ThreadCount() <= 1 || names.size() < 2 ||
+        !dynamic_cast<CPreprocessorFunctions*>(ParamFile::DefaultPreprocFunctions()))
+    {
+        for (const auto& name : names)
+            mount(name);
+        return;
+    }
+
+    std::vector<std::unique_ptr<PreparedAddonConfig>> prepared(names.size());
+    for (size_t first = 0; first < names.size();)
+    {
+        BankList pending;
+        std::vector<int> staged;
+        std::vector<size_t> stagedRequests;
+        size_t next = first;
         {
-            continue;
+            SCOPED_PERF_TIMER(Config, "Stage addon banks");
+            std::vector<BankList> headers;
+            if (!GLogFileOps && (first == 0 || names.size() - first >= 4))
+            {
+                SCOPED_PERF_TIMER(Config, first == 0 ? "Stage initial addon headers in workers"
+                                                     : "Stage retry addon headers in workers");
+                headers.resize(names.size() - first);
+                std::vector<size_t> jobs;
+                for (size_t index = first; index < names.size(); ++index)
+                    if (!QIFStreamB::AutoBank(prefixOf(names[index])))
+                        jobs.push_back(index);
+
+                pool->ParallelFor(static_cast<uint32_t>(jobs.size()),
+                                  [&](uint32_t begin, uint32_t end)
+                                  {
+                                      for (auto job = begin; job < end; ++job)
+                                      {
+                                          const auto index = jobs[job];
+                                          headers[index - first].Stage(bankPath, bankPrefix, names[index], emptyPrefix,
+                                                                       CheckProductCallback, context);
+                                      }
+                                  });
+            }
+
+            for (; next < names.size(); ++next)
+            {
+                const auto& name = names[next];
+                const BankReadView visible(GFileBanks, pending, pending.Size());
+                if (QIFStreamB::AutoBank(prefixOf(name), &visible))
+                {
+                    staged.push_back(-1);
+                    continue;
+                }
+                const int index = pending.Size();
+                if (headers.empty())
+                {
+                    if (!pending.Stage(bankPath, bankPrefix, name, emptyPrefix, CheckProductCallback, context))
+                        break;
+                }
+                else
+                {
+                    if (headers[next - first].Size() == 0)
+                        break;
+                    pending.Append() = std::move(headers[next - first][0]);
+                }
+                staged.push_back(index);
+                stagedRequests.push_back(next);
+            }
         }
 
-        Ref<CheckAddonContext> cpc = new CheckAddonContext;
-        cpc->productList = ProductList;
-        cpc->encryptionRequired = parseConfig && AppConfig::Instance().RequireEncryptedAddons();
-        OpenCallback addonCallback = (OpenCallback) nullptr;
-        if (parseConfig)
         {
-            addonCallback = ParseAddonConfigCallback;
+            SCOPED_PERF_TIMER(Config, "Prepare packed addon configs");
+            struct ConfigJob
+            {
+                int bank;
+                int bytes;
+                bool binary;
+            };
+            std::vector<ConfigJob> jobs;
+            jobs.reserve(pending.Size());
+            for (int i = 0; i < pending.Size(); ++i)
+            {
+                if (prepared[stagedRequests[i]])
+                    continue;
+                const auto& file = pending[i].FindFileInfo("config.cpp");
+                if (!QFBank::IsNull(file))
+                    jobs.push_back({i, std::max(file.uncompressedSize, file.length), false});
+                else if (!GLogFileOps)
+                {
+                    const auto& binary = pending[i].FindFileInfo("config.bin");
+                    if (!QFBank::IsNull(binary))
+                        jobs.push_back({i, std::max(binary.uncompressedSize, binary.length), true});
+                }
+            }
+            std::sort(jobs.begin(), jobs.end(), [](const auto& a, const auto& b) { return a.bytes > b.bytes; });
+            std::atomic<size_t> nextJob = 0;
+            pool->ParallelFor(std::min(pool->ThreadCount(), static_cast<uint32_t>(jobs.size())),
+                              [&](uint32_t, uint32_t)
+                              {
+                                  for (;;)
+                                  {
+                                      const auto n = nextJob.fetch_add(1, std::memory_order_relaxed);
+                                      if (n >= jobs.size())
+                                          return;
+                                      const auto& job = jobs[n];
+                                      const int i = job.bank;
+                                      const BankReadView visible(GFileBanks, pending, i + 1);
+                                      const RString filename =
+                                          pending[i].GetPrefix() + RString(job.binary ? "config.bin" : "config.cpp");
+                                      prepared[stagedRequests[i]] =
+                                          job.binary ? PreparedAddonConfig::PrepareBinary(filename, visible)
+                                                     : PreparedAddonConfig::Prepare(filename, visible);
+                                  }
+                              });
         }
 
-        RString bankPath = RString(fullPath) + PATH_SEP_STR;
-        GFileBanks.Load(bankPath, bankPrefix, bName, emptyPrefix, CheckProductCallback, addonCallback, cpc);
+        auto index = first;
+        {
+            SCOPED_PERF_TIMER(Config, "Publish prepared addon banks");
+            for (; index < next; ++index)
+            {
+                const auto& name = names[index];
+                if (QIFStreamB::AutoBank(prefixOf(name)))
+                    continue;
+
+                const int entry = staged[index - first];
+                if (entry < 0)
+                    break;
+
+                const int mounted = GFileBanks.Size();
+                auto& bank = GFileBanks.Publish(std::move(pending[entry]), bankPrefix + name);
+                ConfigEvaluationScope evaluation([&pending] { pending.Clear(); });
+                const RString prefix = bank.GetPrefix();
+                const auto config = std::move(prepared[index]);
+                const bool accepted = AddonSystem::ParseAddonConfig(prefix, config.get());
+                if (!accepted)
+                    GFileBanks.Resize(mounted);
+                if (!accepted || evaluation.Evaluated())
+                {
+                    ++index;
+                    break;
+                }
+            }
+        }
+        if (index == next && next < names.size())
+            mount(names[index++]);
+        else if (index == first)
+            mount(names[index++]);
+        first = index;
     }
 }
 
