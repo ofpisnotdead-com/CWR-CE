@@ -1,4 +1,5 @@
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/ParamFile/ParamWord.hpp>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Strings/Bstring.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
@@ -122,24 +123,40 @@ static bool GetWord(char* buf, int bufSize, QIStream& in, const char* termin, bo
     /*NOTREACHED*/
 }
 
-static void GetAlphaWord(char* buf, int bufSize, QIStream& in)
+static void GetAlphaWord(char* buf, int capacity, QIStream& in)
 {
-    int len = 0;
+    if (!in.fail() && in.rest())
+    {
+        const auto* bytes = reinterpret_cast<const unsigned char*>(in.act());
+        const int size = in.rest();
+        int start = 0;
+        while (start < size && isspace(bytes[start]))
+            ++start;
+        int end = start;
+        while (end < size && (isalnum(bytes[end]) || bytes[end] == '_'))
+            ++end;
+        const int length = std::min(capacity - 1, end - start);
+        memcpy(buf, bytes + start, length);
+        buf[length] = 0;
+        if (end > 0)
+            in.seekg(end, QIOS::cur);
+        if (!in.rest())
+            in.get();
+        return;
+    }
+
+    int length = 0;
     int c = in.get();
     while (isspace(c))
-    {
         c = in.get();
-    }
     while (isalnum(c) || c == '_')
     {
-        if (len < bufSize)
-        {
-            buf[len++] = c;
-        }
+        if (length < capacity - 1)
+            buf[length++] = c;
         c = in.get();
     }
     in.unget();
-    buf[len] = 0;
+    buf[length] = 0;
 }
 
 // Meyer's singleton for access string constant - no global constructor!
@@ -1796,7 +1813,8 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
                 }
                 in.unget();
                 bool quot;
-                GetWord(word, sizeof(word), in, ";\n\r", &quot);
+                if (!ReadConfigWord<';'>(word, sizeof(word), in, &quot))
+                    GetWord(word, sizeof(word), in, ";\n\r", &quot);
                 c = in.get();
                 if (c != ';' && c != '\n' && c != '\r')
                 {

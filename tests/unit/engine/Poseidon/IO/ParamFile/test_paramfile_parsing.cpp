@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/ParamFile/ParamWord.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include "../Support/test_fixtures.hpp"
 #include <stdio.h>
@@ -227,6 +228,36 @@ TEST_CASE("ParamFile - Parse array syntax", "[paramfile][parse][arrays]")
         REQUIRE(std::string((*arr)[0].GetValue().Data()) == "alpha");
         REQUIRE(std::string((*arr)[1].GetValue().Data()) == "bravo");
         REQUIRE(std::string((*arr)[2].GetValue().Data()) == "charlie");
+    }
+}
+
+TEST_CASE("Config word reader preserves array delimiters", "[paramfile][parse][arrays]")
+{
+    const char text[] = "  sound\\script   , \"a,b;c}\";   }";
+    QIStream input(text, sizeof(text) - 1);
+    char word[64];
+
+    CHECK((ReadConfigWord<',', ';', '}'>(word, sizeof(word), input) == true));
+    CHECK(std::string(word) == "sound\\script");
+    CHECK(input.get() == ',');
+
+    CHECK((ReadConfigWord<',', ';', '}'>(word, sizeof(word), input) == true));
+    CHECK(std::string(word) == "a,b;c}");
+    CHECK(input.get() == ';');
+
+    CHECK((ReadConfigWord<',', ';', '}'>(word, sizeof(word), input) == false));
+    CHECK(input.get() == '}');
+}
+
+TEST_CASE("Config word reader leaves complex array tokens for the parser", "[paramfile][parse][arrays]")
+{
+    for (const char* text : {" \"a\"\"b\",", " x\r\n ,", "  tooLong,", " \"unfinished"})
+    {
+        QIStream input(text, strlen(text));
+        char word[4] = "old";
+        CHECK_FALSE((ReadConfigWord<',', ';', '}'>(word, sizeof(word), input).has_value()));
+        CHECK(input.tellg() == 0);
+        CHECK(std::string(word) == "old");
     }
 }
 
