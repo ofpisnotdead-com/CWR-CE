@@ -208,9 +208,6 @@ QFBank::QFBank()
     _lockable = false;
 }
 
-#define WIN_DIR '\\'
-#define UNIX_DIR '/'
-
 #define BEG_SERIALIZE                \
     {                                \
         PoseidonAssert(!_serialize); \
@@ -283,6 +280,7 @@ static void LoadFileInfo(FileInfoO& i, HANDLE f)
     }
     *n = 0; // zero terminate in any case
     strlwr(name);
+    platformPath(name);
     i.name = name;
     i.compressedMagic = LoadInt(f);
     i.uncompressedSize = LoadInt(f);
@@ -316,6 +314,7 @@ static void LoadFileInfo(FileInfoO& i, QIStream& f)
     }
     *n = 0; // zero terminate in any case
     strlwr(name);
+    platformPath(name);
     i.name = name;
     i.compressedMagic = LoadInt(f);
     i.uncompressedSize = LoadInt(f);
@@ -525,40 +524,6 @@ static QFBankFunctions& GetDefaultQFBankFunctions()
 // instance until a real implementation registers.
 QFBankFunctions* QFBank::_defaultFunctions = nullptr;
 
-// Platform directory separator: entries inside PBO banks are stored
-// with the native separator so that lookups work without conversion.
-#ifdef __GNUC__
-static constexpr char NATIVE_DIR = UNIX_DIR;
-static constexpr char FOREIGN_DIR = WIN_DIR;
-static const RString NATIVE_DIR_STR("/");
-#else
-static constexpr char NATIVE_DIR = WIN_DIR;
-static constexpr char FOREIGN_DIR = UNIX_DIR;
-static const RString NATIVE_DIR_STR("\\");
-#endif
-
-static inline RStringB ConvertDirSlash(RStringB name)
-{
-    const char* change = strchr(name, FOREIGN_DIR);
-    if (!change)
-    {
-        return name;
-    }
-    // make sure name is mutable
-    RString mutableName = name;
-    char* mutName = mutableName.MutableData();
-    for (;;)
-    {
-        char* change = strchr(mutName, FOREIGN_DIR);
-        if (!change)
-        {
-            break;
-        }
-        *change = NATIVE_DIR;
-    }
-    return mutableName;
-}
-
 bool QFBank::Load()
 {
     if (!_locked)
@@ -619,7 +584,6 @@ bool QFBank::Load()
             break;
         }
 
-        info.name = ConvertDirSlash(info.name);
         _files.Add(info);
     }
     // if bank is empty, it may be "new bank" with product identification
@@ -695,7 +659,6 @@ bool QFBank::Load()
                             break;
                         }
 
-                        info.name = ConvertDirSlash(info.name);
                         _files.Add(info);
                     }
                 }
@@ -714,7 +677,6 @@ bool QFBank::Load()
                     break;
                 }
 
-                info.name = ConvertDirSlash(info.name);
                 _files.Add(info);
             }
         }
@@ -888,7 +850,7 @@ void QFBank::ScanPatchFiles(RString prefix, RString subdir)
 
     unixPath((char*)(const char*)wildname);
     int len = strlen(wildname);
-    if (len > 0 && wildname[len - 1] == UNIX_DIR)
+    if (len > 0 && wildname[len - 1] == PATH_SEP)
         wildname[--len] = (char)0;
     DIR* dir = opendir(wildname);
     if (!dir)
@@ -1356,7 +1318,7 @@ void BankList::Load(const RString& path, const RString& bankPrefix, const RStrin
         prefix = bankPrefix + bName;
     }
 
-    RString prefixPath = prefix + NATIVE_DIR_STR;
+    RString prefixPath = prefix + PATH_SEP_STR;
     bank.SetPrefix(prefixPath);
 
     if (afterOpen && !afterOpen(&bank, context))
@@ -1379,7 +1341,7 @@ void BankList::Unload(const RString& bankPrefix, const RString& bName, bool empt
         prefix = bankPrefix + bName;
     }
 
-    RString prefixPath = prefix + NATIVE_DIR_STR;
+    RString prefixPath = prefix + PATH_SEP_STR;
 
     for (int i = 0; i < Size(); i++)
     {
