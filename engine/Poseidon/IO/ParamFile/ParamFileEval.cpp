@@ -106,6 +106,9 @@ void GameStateEvaluatorFunctions::SaveVariables(SerializeBinStream& f, GameVarSp
 
 float GameStateEvaluatorFunctions::EvaluateFloat(const char* expr, GameVarSpace* vars)
 {
+    float arithmetic;
+    if (GGameState.TryEvaluateConfigArithmetic(expr, arithmetic))
+        return arithmetic;
     GGameState.BeginContext(vars);
     GameValue result = GGameState.Evaluate(expr);
     GGameState.EndContext();

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <cmath>
+#include <cstdint>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
@@ -157,6 +158,11 @@ inline bool isalphaext(char c)
 inline bool isalnumext(char c)
 {
     return isalnum(c) || c == '_';
+}
+
+static bool IsDecimalDigit(char c)
+{
+    return c >= '0' && c <= '9';
 }
 
 #define OPEN_STRING '{'
@@ -2226,6 +2232,8 @@ void GameState::NewNularOp(const GameNular& f)
 }
 void GameState::NewFunction(const GameFunction& f)
 {
+    if (IsDecimalDigit(f._opName.Data()[0]))
+        _standardConfigArithmetic = false;
     GameFunctions& ft = _functions[f._name];
     if (_functions.IsNull(ft))
     {
@@ -2242,6 +2250,9 @@ void GameState::NewFunction(const GameFunction& f)
 }
 void GameState::NewOperator(const GameOperator& op)
 {
+    const char* name = op._opName;
+    if ((name[0] == '+' || name[0] == '*') && name[1])
+        _standardConfigArithmetic = false;
     GameOperators& ot = _operators[op._name];
     if (_operators.IsNull(ot))
     {
@@ -2373,6 +2384,7 @@ void GameState::Init()
     NewType("FOR_FROM", GameForFrom, CreateGameDataForFrom, DefaultInfoFunctions()->GetTypeName(GameForFrom));
     NewType("FOR_TO", GameForTo, CreateGameDataForTo, DefaultInfoFunctions()->GetTypeName(GameForTo));
 
+    _standardConfigArithmetic = true;
     _functions.Clear();
     int unarySize = 0;
     const GameFunction* unaryArray = GetDefaultUnary(&unarySize);
@@ -2659,6 +2671,63 @@ GameValue GameState::Evaluate(const char* expression) const
     }
 
     return result;
+}
+
+bool GameState::TryEvaluateConfigArithmetic(const char* expression, float& result) const
+{
+    if (!_standardConfigArithmetic || _actContext >= MaxContexts - 1)
+        return false;
+
+    constexpr uint64_t maxExactInteger = 1u << 24;
+    const auto skipSpace = [&]
+    {
+        while (*expression == ' ' || *expression == '\t')
+            ++expression;
+    };
+
+    uint64_t sum = 0;
+    uint64_t product = 1;
+    bool usedAdd = false;
+    bool usedMultiply = false;
+    for (;;)
+    {
+        skipSpace();
+        if (!IsDecimalDigit(*expression))
+            return false;
+
+        uint64_t operand = 0;
+        do
+        {
+            operand = operand * 10 + (*expression++ - '0');
+            if (operand > maxExactInteger)
+                return false;
+        } while (IsDecimalDigit(*expression));
+
+        product *= operand;
+        if (sum + product > maxExactInteger)
+            return false;
+
+        skipSpace();
+        if (*expression == '+')
+        {
+            sum += product;
+            product = 1;
+            usedAdd = true;
+        }
+        else if (*expression == '*')
+        {
+            usedMultiply = true;
+        }
+        else
+        {
+            if (*expression || (!usedAdd && !usedMultiply) || (usedAdd && NotNull(_vars["+"])) ||
+                (usedMultiply && NotNull(_vars["*"])))
+                return false;
+            result = static_cast<float>(sum + product);
+            return true;
+        }
+        ++expression;
+    }
 }
 
 static const char* CheckAssignment(const char* p)

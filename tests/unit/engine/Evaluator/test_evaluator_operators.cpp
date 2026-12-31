@@ -10,6 +10,64 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 
+TEST_CASE("Config arithmetic preserves numeric evaluator semantics", "[evaluator][config-arithmetic]")
+{
+    GameState state;
+    state.Init();
+    float result = -1;
+
+    for (const char* expression : {"2+8+16", "1 +\t 16 + 10*256 + 2*4096 + 2 + 4*32", "1+2*3+4*5", "16777215+1",
+                                   "4096*4096", "0004*002", "0*4+0"})
+    {
+        CAPTURE(expression);
+        REQUIRE(state.TryEvaluateConfigArithmetic(expression, result));
+        CHECK(result == static_cast<float>(state.Evaluate(expression)));
+    }
+
+    for (const char* expression :
+         {"", "3", "2.5*4", "0x12+4", "3/2", "2-1", "3*(2+1)", "true+2", "_x*2", "1+2;", "1++2", "12 34+1", "3*",
+          "+3*2", "16777216+1", "4097*4096", "16777217*0", "99999999999999999999999*0"})
+    {
+        CAPTURE(expression);
+        result = -1;
+        CHECK_FALSE(state.TryEvaluateConfigArithmetic(expression, result));
+        CHECK(result == -1);
+    }
+
+    SECTION("Globals that shadow operators invalidate only affected expressions")
+    {
+        state.VarSet("+", GameValue(7.0f));
+        CHECK_FALSE(state.TryEvaluateConfigArithmetic("2+3", result));
+        CHECK(state.TryEvaluateConfigArithmetic("2*3", result));
+        state.VarDelete("+");
+        CHECK(state.TryEvaluateConfigArithmetic("2+3", result));
+        state.VarSet("*", GameValue(7.0f));
+        CHECK_FALSE(state.TryEvaluateConfigArithmetic("2*3", result));
+        CHECK(state.TryEvaluateConfigArithmetic("2+3", result));
+    }
+
+    SECTION("Registered operators can take precedence over a one-character operator")
+    {
+        state.NewOperator(GameOperator(
+            GameScalar, "+3", soucet, [](const GameState*, GameValuePar left, GameValuePar right) -> GameValue
+            { return static_cast<float>(left) * 100 + static_cast<float>(right); }, GameScalar, GameScalar));
+        CHECK_FALSE(state.TryEvaluateConfigArithmetic("2+34", result));
+        CHECK(static_cast<float>(state.Evaluate("2+34")) == 204);
+        state.Init();
+        REQUIRE(state.TryEvaluateConfigArithmetic("2+34", result));
+        CHECK(result == 36);
+    }
+
+    SECTION("Registered unary functions can match a decimal prefix")
+    {
+        state.NewFunction(GameFunction(
+            GameScalar, "2+",
+            [](const GameState*, GameValuePar arg) -> GameValue { return static_cast<float>(arg) + 100; }, GameScalar));
+        CHECK_FALSE(state.TryEvaluateConfigArithmetic("2+3", result));
+        CHECK(static_cast<float>(state.Evaluate("2+3")) == 103);
+    }
+}
+
 // ============================================================================
 // Evaluator testing - Phase 4.1: Operator registration
 // ============================================================================
