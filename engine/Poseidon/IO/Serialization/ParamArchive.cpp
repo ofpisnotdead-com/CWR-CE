@@ -226,74 +226,45 @@ LSError ParamArchive::Serialize(const RStringB& name, float& value, int minVersi
 
 LSError ParamArchive::Serialize(const RStringB& name, Time& value, int minVersion)
 {
-    if (_version < minVersion)
-    {
+    if (_version < minVersion || (!_saving && _pass != PassFirst))
         return LSOK;
-    }
+
+    const int64_t now = Poseidon::Glob.time.toInt();
+    const float legacyMin = static_cast<float>(1e-3 * (-INT_MAX - now));
+    const float legacyMax = static_cast<float>(1e-3 * (INT_MAX - now));
+    const bool wideClock = now > INT_MAX || now < -INT_MAX;
     if (_saving)
     {
-        __int64 nDiff = (__int64)value.toInt() - (__int64)Poseidon::Glob.time.toInt();
-        float fDiff = 1e-3 * nDiff;
-        _entry->Add(name, fDiff);
+        float offset = static_cast<float>(1e-3 * (value.toInt() - now));
+        if (value == TIME_MIN)
+            offset = wideClock ? -FLT_MAX : legacyMin;
+        else if (value == TIME_MAX)
+            offset = wideClock ? FLT_MAX : legacyMax;
+        _entry->Add(name, offset);
     }
     else
     {
-        if (_pass != PassFirst)
-        {
-            return LSOK;
-        }
         ParamEntry* entry = _entry->FindEntry(name);
         if (!entry)
             ON_ERROR(LSNoEntry, name);
-        float fDiff = *entry;
-        __int64 nVal = (__int64)(1e3 * fDiff) + (__int64)Poseidon::Glob.time.toInt();
-        if (nVal < -INT_MAX)
-        {
-            nVal = -INT_MAX;
-        }
-        else if (nVal > INT_MAX)
-        {
-            nVal = INT_MAX;
-        }
-        value = Time((int)nVal);
+        const float offset = *entry;
+        if (offset == -FLT_MAX || (!wideClock && offset == legacyMin))
+            value = TIME_MIN;
+        else if (offset == FLT_MAX || (!wideClock && offset == legacyMax))
+            value = TIME_MAX;
+        else
+            value = Time(now) + offset;
     }
     return LSOK;
 }
 
 LSError ParamArchive::Serialize(const RStringB& name, TimeSec& value, int minVersion)
 {
-    if (_version < minVersion)
-    {
-        return LSOK;
-    }
-    if (_saving)
-    {
-        __int64 nDiff = (__int64)Time(value).toInt() - (__int64)Poseidon::Glob.time.toInt();
-        float fDiff = 1e-3 * nDiff;
-        _entry->Add(name, fDiff);
-    }
-    else
-    {
-        if (_pass != PassFirst)
-        {
-            return LSOK;
-        }
-        ParamEntry* entry = _entry->FindEntry(name);
-        if (!entry)
-            ON_ERROR(LSNoEntry, name);
-        float fDiff = *entry;
-        __int64 nVal = (__int64)(1e3 * fDiff) + (__int64)Poseidon::Glob.time.toInt();
-        if (nVal < -INT_MAX)
-        {
-            nVal = -INT_MAX;
-        }
-        else if (nVal > INT_MAX)
-        {
-            nVal = INT_MAX;
-        }
-        value = TimeSec(Time((int)nVal));
-    }
-    return LSOK;
+    Time time = value;
+    const LSError result = Serialize(name, time, minVersion);
+    if (result == LSOK && !_saving && _pass == PassFirst && _version >= minVersion)
+        value = TimeSec(time);
+    return result;
 }
 
 LSError ParamArchive::Serialize(const RStringB& name, RString& value, int minVersion)

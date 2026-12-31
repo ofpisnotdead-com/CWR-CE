@@ -1,0 +1,5 @@
+rolloverStarted = true
+@time >= 2147480
+rolloverWaitingAt = time
+~10
+rolloverResumed = true

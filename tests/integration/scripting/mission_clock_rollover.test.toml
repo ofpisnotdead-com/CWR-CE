@@ -1,0 +1,5 @@
+tags = ["scripting", "time"]
+binary = "PoseidonGame"
+mission = "tests/integration/missions/mission_clock_rollover.Demo"
+timeout = 90
+extra_args = ["--dev", "--width", "480", "--height", "270"]

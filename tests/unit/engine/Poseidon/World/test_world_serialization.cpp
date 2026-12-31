@@ -5,10 +5,8 @@
 #include <Poseidon/World/Terrain/Visibility.hpp>
 
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <filesystem>
-#include <catch2/matchers/catch_matchers.hpp>
 #include <string>
 #include <Poseidon/Foundation/Time/Time.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
@@ -23,7 +21,17 @@ namespace
 class SimulationTimeArchiveFixture : public SerializeClass
 {
   public:
-    LSError Serialize(ParamArchive& ar) override { return SerializeWorldSimulationTime(ar); }
+    Time deadline;
+    Time disabled = TIME_MAX;
+
+    LSError Serialize(ParamArchive& ar) override
+    {
+        const LSError result = SerializeWorldSimulationTime(ar);
+        if (result != LSOK)
+            return result;
+        const LSError deadlineResult = ar.Serialize("Deadline", deadline, 1);
+        return deadlineResult == LSOK ? ar.Serialize("Disabled", disabled, 1) : deadlineResult;
+    }
 };
 
 class ScopedSimulationTime
@@ -38,36 +46,163 @@ class ScopedSimulationTime
 };
 } // namespace
 
-TEST_CASE("world save serialization preserves simulation time", "[world][save][load]")
+TEST_CASE("legacy world save preserves mission time and deadlines when upgraded", "[world][save][load][time]")
 {
     const std::filesystem::path dir = std::filesystem::current_path() / "tmp";
     std::filesystem::create_directories(dir);
-    const std::filesystem::path archivePath = dir / "world-simulation-time.bin";
-    SimulationTimeArchiveFixture fixture;
-
+    const std::filesystem::path path = dir / "world-legacy-simulation-time.bin";
+    const std::filesystem::path upgradedPath = dir / "world-upgraded-simulation-time.bin";
+    constexpr int savedMs = 42500;
     {
-        ScopedSimulationTime timeGuard(Time(0));
-        Glob.time += 42.5f;
-
-        ParamArchiveSave ar(WorldSerializeVersion);
-        REQUIRE(ar.Serialize("World", fixture, 1) == LSOK);
-        REQUIRE(ar.SaveBin(archivePath.string().c_str()));
+        ParamArchiveSave ar(WorldSerializeVersionLegacyTime);
+        ParamArchive world;
+        REQUIRE(ar.OpenSubclass("World", world));
+        int legacyMs = savedMs;
+        float deadlineSeconds = 1.5f;
+        float disabledSeconds = static_cast<float>(1e-3 * (INT_MAX - savedMs));
+        REQUIRE(world.Serialize("SimulationTimeMs", legacyMs, WorldSerializeVersionLegacyTime) == LSOK);
+        REQUIRE(world.Serialize("Deadline", deadlineSeconds, 1) == LSOK);
+        REQUIRE(world.Serialize("Disabled", disabledSeconds, 1) == LSOK);
+        ar.CloseSubclass(world);
+        REQUIRE(ar.SaveBin(path.string().c_str()));
     }
-
     {
-        ScopedSimulationTime timeGuard(Time(0));
-
+        ScopedSimulationTime timeGuard{Time(0)};
+        SimulationTimeArchiveFixture fixture;
+        fixture.disabled = Time(0);
         ParamArchiveLoad ar;
-        REQUIRE(ar.LoadBin(archivePath.string().c_str()));
+        REQUIRE(ar.LoadBin(path.string().c_str()));
+        REQUIRE(ar.GetArVersion() == WorldSerializeVersionLegacyTime);
         ar.FirstPass();
         REQUIRE(ar.Serialize("World", fixture, 1) == LSOK);
         ar.SecondPass();
         REQUIRE(ar.Serialize("World", fixture, 1) == LSOK);
+        REQUIRE(Glob.time.toInt() == savedMs);
+        REQUIRE(fixture.deadline == Time(savedMs).AddMs(1500));
+        REQUIRE(fixture.disabled == TIME_MAX);
 
-        CHECK_THAT(Glob.time - Time(0), Catch::Matchers::WithinAbs(42.5f, 0.001f));
+        ParamArchiveSave upgraded(WorldSerializeVersion);
+        REQUIRE(upgraded.Serialize("World", fixture, 1) == LSOK);
+        REQUIRE(upgraded.SaveBin(upgradedPath.string().c_str()));
+    }
+    {
+        ScopedSimulationTime timeGuard{Time(0)};
+        SimulationTimeArchiveFixture reloaded;
+        reloaded.disabled = Time(0);
+        ParamArchiveLoad archive;
+        REQUIRE(archive.LoadBin(upgradedPath.string().c_str()));
+        REQUIRE(archive.GetArVersion() == WorldSerializeVersion);
+        REQUIRE(archive.Serialize("World", reloaded, 1) == LSOK);
+        REQUIRE(Glob.time.toInt() == savedMs);
+        REQUIRE(reloaded.deadline == Time(savedMs).AddMs(1500));
+        REQUIRE(reloaded.disabled == TIME_MAX);
+    }
+    std::filesystem::remove(upgradedPath);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("world saves without a mission clock start at zero", "[world][save][load][time]")
+{
+    const std::filesystem::path dir = std::filesystem::current_path() / "tmp";
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path path = dir / "world-before-simulation-time.bin";
+    constexpr int version = WorldSerializeVersionLegacyTime - 1;
+    {
+        ParamArchiveSave ar(version);
+        ParamArchive world;
+        REQUIRE(ar.OpenSubclass("World", world));
+        float deadlineSeconds = 1.5f;
+        float disabledSeconds = static_cast<float>(1e-3 * INT_MAX);
+        REQUIRE(world.Serialize("Deadline", deadlineSeconds, 1) == LSOK);
+        REQUIRE(world.Serialize("Disabled", disabledSeconds, 1) == LSOK);
+        ar.CloseSubclass(world);
+        REQUIRE(ar.SaveBin(path.string().c_str()));
+    }
+    {
+        ScopedSimulationTime timeGuard{Time(42500)};
+        SimulationTimeArchiveFixture fixture;
+        ParamArchiveLoad ar;
+        REQUIRE(ar.LoadBin(path.string().c_str()));
+        REQUIRE(ar.GetArVersion() == version);
+        ar.FirstPass();
+        REQUIRE(ar.Serialize("World", fixture, 1) == LSOK);
+        ar.SecondPass();
+        REQUIRE(ar.Serialize("World", fixture, 1) == LSOK);
+        REQUIRE(Glob.time == Time(0));
+        REQUIRE(fixture.deadline == Time(1500));
+        REQUIRE(fixture.disabled == TIME_MAX);
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("ordinary mission time is readable by the legacy save layout", "[world][save][load][time]")
+{
+    const std::filesystem::path dir = std::filesystem::current_path() / "tmp";
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path path = dir / "world-compatible-simulation-time.bin";
+    {
+        ScopedSimulationTime timeGuard{Time(INT_MAX)};
+        ParamArchiveSave ar(WorldSerializeVersion);
+        ParamArchive world;
+        REQUIRE(ar.OpenSubclass("World", world));
+        REQUIRE(SerializeWorldSimulationTime(world) == LSOK);
+        ar.CloseSubclass(world);
+        REQUIRE(ar.SaveBin(path.string().c_str()));
+    }
+    {
+        ParamArchiveLoad ar;
+        REQUIRE(ar.LoadBin(path.string().c_str()));
+        REQUIRE(ar.GetArVersion() == WorldSerializeVersion);
+        ParamArchive world;
+        REQUIRE(ar.OpenSubclass("World", world));
+        REQUIRE_FALSE(world.IsSubclass("SimulationTimeMsHigh"));
+        int legacyMs = 0;
+        REQUIRE(world.Serialize("SimulationTimeMs", legacyMs, WorldSerializeVersionLegacyTime) == LSOK);
+        REQUIRE(legacyMs == INT_MAX);
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("world save preserves mission time past the legacy limit", "[world][save][load][time]")
+{
+    const std::filesystem::path dir = std::filesystem::current_path() / "tmp";
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path path = dir / "world-long-simulation-time.bin";
+    SimulationTimeArchiveFixture fixture;
+    int64_t afterRollover = 0;
+    SECTION("low word crosses the signed limit")
+    {
+        afterRollover = int64_t{INT_MAX} + 1;
+    }
+    SECTION("high word carries elapsed time")
+    {
+        afterRollover = (int64_t{1} << 32) + 1234;
     }
 
-    std::filesystem::remove(archivePath);
+    {
+        ScopedSimulationTime timeGuard{Time(afterRollover)};
+        REQUIRE(Glob.time.toInt() == afterRollover);
+        fixture.deadline = Glob.time.AddMs(1500);
+        ParamArchiveSave ar(WorldSerializeVersion);
+        REQUIRE(ar.Serialize("World", fixture, 1) == LSOK);
+        REQUIRE(ar.SaveBin(path.string().c_str()));
+    }
+    {
+        ScopedSimulationTime timeGuard(Time(0));
+        fixture.deadline = Time(0);
+        fixture.disabled = Time(0);
+        ParamArchiveLoad ar;
+        REQUIRE(ar.LoadBin(path.string().c_str()));
+        REQUIRE(ar.GetArVersion() == WorldSerializeVersion);
+        ar.FirstPass();
+        REQUIRE(ar.Serialize("World", fixture, 1) == LSOK);
+        ar.SecondPass();
+        REQUIRE(ar.Serialize("World", fixture, 1) == LSOK);
+        REQUIRE(Glob.time.toInt() == afterRollover);
+        REQUIRE(fixture.deadline == Glob.time.AddMs(1500));
+        REQUIRE(fixture.disabled == TIME_MAX);
+    }
+    std::filesystem::remove(path);
 }
 
 namespace

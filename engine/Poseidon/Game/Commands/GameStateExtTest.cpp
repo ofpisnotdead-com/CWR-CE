@@ -1629,11 +1629,11 @@ GameValue TriAssertMissionPlayable(const GameState* /*state*/)
     if (!player->Brain()->GetVehicle())
         return GameValue("FAIL:no_vehicle");
 
-    const int beforeTime = Glob.time.toInt();
+    const auto beforeTime = Glob.time.toInt();
     const uint32_t beforeFrame = GEngine ? GEngine->GetFrameCounter() : 0;
     for (int i = 0; i < 5; ++i)
         Poseidon::AppIdle();
-    const int afterTime = Glob.time.toInt();
+    const auto afterTime = Glob.time.toInt();
     const uint32_t afterFrame = GEngine ? GEngine->GetFrameCounter() : 0;
 
     if (afterFrame <= beforeFrame)
@@ -1645,7 +1645,8 @@ GameValue TriAssertMissionPlayable(const GameState* /*state*/)
     if (afterTime <= beforeTime)
     {
         char buf[96];
-        snprintf(buf, sizeof(buf), "FAIL:sim_time_not_advancing,before=%d,after=%d", beforeTime, afterTime);
+        snprintf(buf, sizeof(buf), "FAIL:sim_time_not_advancing,before=%lld,after=%lld",
+                 static_cast<long long>(beforeTime), static_cast<long long>(afterTime));
         return GameValue(buf);
     }
 
@@ -2031,12 +2032,11 @@ GameValue TriSimFrames(const GameState* /*state*/, GameValuePar arg)
 /// Returns "OK:<ms>" with the millisecond value set.
 GameValue TriSetSimTime(const GameState* /*state*/, GameValuePar arg)
 {
-    float seconds = static_cast<float>(static_cast<GameScalarType>(arg));
-    int ms = static_cast<int>(seconds * 1000.0f);
-    Glob.time = Time(ms);
+    const float seconds = static_cast<GameScalarType>(arg);
+    Glob.time = Time(0) + seconds;
+    LOG_INFO(Core, "[tri] triSetSimTime: Glob.time set to {} ms ({:.3f} s)", Glob.time.toInt(), seconds);
     char buf[64];
-    snprintf(buf, sizeof(buf), "OK:%d", ms);
-    LOG_INFO(Core, "[tri] triSetSimTime: Glob.time set to {} ms ({:.3f} s)", ms, seconds);
+    snprintf(buf, sizeof(buf), "OK:%lld", static_cast<long long>(Glob.time.toInt()));
     return GameValue(buf);
 }
 

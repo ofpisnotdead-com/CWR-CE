@@ -75,3 +75,22 @@ TEST_CASE("UITime class basics", "[utility][time]")
         REQUIRE(a != b);
     }
 }
+
+TEST_CASE("Mission clock and deadlines cross the legacy millisecond limit", "[utility][time]")
+{
+    Time now(INT_MAX - 1000);
+    const Time deadline = now.AddMs(2000);
+    REQUIRE(deadline.toInt() == static_cast<int64_t>(INT_MAX) + 1000);
+    REQUIRE(now < deadline);
+
+    const Time before = now;
+    now += 1.5f;
+    REQUIRE(now > before);
+    REQUIRE(now < deadline);
+    REQUIRE(now - before == Catch::Approx(1.5f));
+
+    now += 0.5f;
+    REQUIRE(now == deadline);
+    REQUIRE(now.Diff(before) == Catch::Approx(2.0f));
+    REQUIRE(now < TIME_MAX);
+}

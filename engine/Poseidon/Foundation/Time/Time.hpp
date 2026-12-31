@@ -2,6 +2,9 @@
 
 #include <Poseidon/Foundation/platform.hpp>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
+
+#include <algorithm>
+#include <cstdint>
 namespace Poseidon::Foundation
 {
 class AbstractTime
@@ -59,45 +62,48 @@ public:
 #define TimeVal const Time &
 
 // in-game time (full, millisecond resolution)
-class Time : public AbstractTime
+class Time
 {
+    int64_t _time = 0;
+
+    static int64_t SecondsToMilliseconds(double seconds)
+    {
+        const double ms = std::nearbyint(seconds * 1000.0);
+        return std::isnan(ms) ? 0 : static_cast<int64_t>(std::clamp(ms, -double(Limit), double(Limit)));
+    }
+
 public:
-	__forceinline Time() : AbstractTime() {}
-	__forceinline explicit Time(int time) : AbstractTime(time) {}
-	__forceinline Time(TimeVal src) {_time = src._time;}
+    static constexpr int64_t Limit = int64_t{1} << 52;
 
-	__forceinline Time Floor() const {return Time(_time-MsFrac());}
-	__forceinline Time AddMs(int ms) const {return Time(_time+ms);}
+    Time() = default;
+    explicit Time(int64_t ms) : _time(std::clamp(ms, -Limit, Limit)) {}
 
-#ifdef NDEBUG
-	__forceinline void operator +=(float diff);
-	__forceinline void operator -=(float diff);
-	__forceinline float operator -(TimeVal src) const;
-	__forceinline Time operator -(float diff) const;
-	__forceinline Time operator +(float diff) const;
-#else
-	void operator +=(float diff);
-	void operator -=(float diff);
-	float operator -(TimeVal src) const;
-	Time operator -(float diff) const;
-	Time operator +(float diff) const;
-#endif
+    int64_t toInt() const { return _time; }
+    float toFloat() const { return Diff(Time(0)); }
+    int MsFrac() const { return static_cast<int>(_time % 1000); }
 
-	__forceinline void operator =(TimeVal src) {_time = src._time;}
-	__forceinline bool operator ==(TimeVal arg) const {return _time == arg._time;}
-	__forceinline bool operator !=(TimeVal arg) const {return _time != arg._time;}
-	__forceinline bool operator <(TimeVal arg) const {return _time < arg._time;}
-	__forceinline bool operator >(TimeVal arg) const {return _time > arg._time;}
-	__forceinline bool operator <=(TimeVal arg) const {return _time <= arg._time;}
-	__forceinline bool operator >=(TimeVal arg) const {return _time >= arg._time;}
+    Time Floor() const { return Time(_time - MsFrac()); }
+    Time AddMs(int ms) const { return Time(_time + ms); }
 
-	__forceinline float Diff( TimeVal x ) const {return AbstractTime::Diff(x);}
+    void operator+=(float diff) { *this = *this + diff; }
+    void operator-=(float diff) { *this = *this - diff; }
+    float operator-(TimeVal src) const { return Diff(src); }
+    Time operator-(float diff) const { return Time(_time - SecondsToMilliseconds(diff)); }
+    Time operator+(float diff) const { return Time(_time + SecondsToMilliseconds(diff)); }
+    bool operator==(TimeVal src) const { return _time == src._time; }
+    bool operator!=(TimeVal src) const { return _time != src._time; }
+    bool operator<(TimeVal src) const { return _time < src._time; }
+    bool operator>(TimeVal src) const { return _time > src._time; }
+    bool operator<=(TimeVal src) const { return _time <= src._time; }
+    bool operator>=(TimeVal src) const { return _time >= src._time; }
+
+    float Diff(TimeVal src) const { return static_cast<float>(1e-3 * (_time - src._time)); }
 };
 
-#define UITIME_MAX		::Poseidon::Foundation::UITime(INT_MAX)
-#define UITIME_MIN		::Poseidon::Foundation::UITime(-INT_MAX)
-#define TIME_MAX			::Poseidon::Foundation::Time(INT_MAX)
-#define TIME_MIN			::Poseidon::Foundation::Time(-INT_MAX)
+#define UITIME_MAX ::Poseidon::Foundation::UITime(INT_MAX)
+#define UITIME_MIN ::Poseidon::Foundation::UITime(-INT_MAX)
+#define TIME_MAX ::Poseidon::Foundation::Time(::Poseidon::Foundation::Time::Limit)
+#define TIME_MIN ::Poseidon::Foundation::Time(-::Poseidon::Foundation::Time::Limit)
 
 #ifdef NDEBUG
 
@@ -106,12 +112,6 @@ __forceinline  void UITime::operator -=(float diff) {_time -= ::toLargeInt(1e3f 
 __forceinline  float UITime::operator -(UITimeVal src) const {return 1e-3f * (_time - src._time);}
 __forceinline  UITime UITime::operator -(float diff) const {UITime ret = *this; ret -= diff; return ret;}
 __forceinline  UITime UITime::operator +(float diff) const {UITime ret = *this; ret += diff; return ret;}
-
-__forceinline  void Time::operator +=(float diff) {_time += ::toLargeInt(1e3f * diff);}
-__forceinline  void Time::operator -=(float diff) {_time -= ::toLargeInt(1e3f * diff);}
-__forceinline  float Time::operator -(TimeVal src) const {return 1e-3f * (_time - src._time);}
-__forceinline  Time Time::operator -(float diff) const {Time ret = *this; ret -= diff; return ret;}
-__forceinline  Time Time::operator +(float diff) const {Time ret = *this; ret += diff; return ret;}
 
 #endif
 
@@ -128,9 +128,7 @@ class TimeSec
 	__forceinline explicit TimeSec(short time) {_time=time;}
 	explicit TimeSec(Time time)
 	{
-		int timeSec =time.toInt()/1000;
-		saturate(timeSec,-SHRT_MAX,SHRT_MAX);
-		_time = timeSec;
+        _time = static_cast<short>(std::clamp(time.toInt() / 1000, -int64_t{SHRT_MAX}, int64_t{SHRT_MAX}));
 	}
 	operator Time() const {return Time(_time*1000);}
 
