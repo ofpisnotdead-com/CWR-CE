@@ -17,6 +17,7 @@
 namespace Poseidon
 {
 class QFBank;
+class BankReadView;
 
 //! tests whether a bank/file is accessible in a given context
 class IQFBankContext
@@ -31,14 +32,14 @@ class QIFStreamB : public QIFStream
     const QFBank* _bank;
 
   public:
-    static QFBank* AutoBank(const char* name);
-    static bool FileExist(const char* name, IQFBankContext* context = nullptr);
+    static QFBank* AutoBank(const char* name, const BankReadView* banks = nullptr);
+    static bool FileExist(const char* name, IQFBankContext* context = nullptr, const BankReadView* banks = nullptr);
 
     static void ClearBanks();
 
     QIFStreamB();
 
-    void AutoOpen(const char* name, IQFBankContext* context = nullptr); // autoselect bank/file
+    void AutoOpen(const char* name, IQFBankContext* context = nullptr, const BankReadView* banks = nullptr);
 
     void open(const QFBank& bank, const char* name); // open and preload file
     bool IsFromBank(const QFBank* bank) const;
@@ -86,6 +87,22 @@ class BankList : public AutoArray<QFBank>
 };
 
 extern BankList GFileBanks;
+
+class BankReadView
+{
+    BankList& _mounted;
+    BankList* _pending = nullptr;
+    int _pendingCount = 0;
+
+  public:
+    explicit BankReadView(BankList& mounted) : _mounted(mounted) {}
+    BankReadView(BankList& mounted, BankList& pending, int pendingCount)
+        : _mounted(mounted), _pending(&pending), _pendingCount(pendingCount)
+    {
+    }
+
+    QFBank* Find(const char* name) const;
+};
 
 int CmpStartStr(const char* str, const char* start);
 
@@ -232,7 +249,7 @@ class QFBank
     QFBank(const QFBank&) = default;
     QFBank& operator=(const QFBank&) = default;
     QFBank(QFBank&& other);
-    RString GetPrefix() const { return _prefix; }
+    const RString& GetPrefix() const { return _prefix; }
     RString GetOpenName() const { return _openName; }
     void ScanPatchFiles(RString prefix, RString subdir);
     void SetPrefix(RString prefix);

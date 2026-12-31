@@ -165,6 +165,39 @@ TEST_CASE("QIFStreamB - AutoBank path resolution", "[qstream][bank][streamb]")
     REQUIRE(true);
 }
 
+TEST_CASE("Bank read views resolve the mounted banks before the visible pending banks", "[qstream][bank]")
+{
+    BankList mounted;
+    BankList pending;
+    mounted.Append().SetPrefix("addons\\common\\");
+    pending.Append().SetPrefix("addons\\common\\");
+    pending.Append().SetPrefix("addons\\visible\\");
+    pending.Append().SetPrefix("addons\\later\\");
+
+    const BankReadView view(mounted, pending, 2);
+    CHECK(QIFStreamB::AutoBank("ADDONS/common/config.cpp", &view) == &mounted[0]);
+    CHECK(QIFStreamB::AutoBank("ADDONS/visible/config.cpp", &view) == &pending[1]);
+    CHECK(QIFStreamB::AutoBank("ADDONS/later/config.cpp", &view) == nullptr);
+    CHECK(QIFStreamB::AutoBank("X:/addons/visible/config.cpp", &view) == nullptr);
+}
+
+TEST_CASE("Bank read views preserve prefix priority across case and slash variants", "[qstream][bank]")
+{
+    BankList mounted;
+    mounted.Append().SetPrefix("unrelated");
+    mounted.Append().SetPrefix("x");
+    mounted.Append().SetPrefix("x/sub/");
+    mounted.Append().SetPrefix("\\root\\");
+    mounted.Append().SetPrefix("");
+
+    const BankReadView view(mounted);
+    CHECK(view.Find("X/sub/config.cpp") == &mounted[1]);
+    CHECK(view.Find("/ROOT/config.cpp") == &mounted[3]);
+    CHECK(view.Find("\\root\\config.cpp") == &mounted[3]);
+    CHECK(view.Find("loose.file") == &mounted[4]);
+    CHECK(view.Find("") == &mounted[4]);
+}
+
 TEST_CASE("PBO reads return decoded bytes from a compressed entry", "[qstream][bank][compression]")
 {
     const std::string base = GetTempFilePath("mapped-compressed-bank");
