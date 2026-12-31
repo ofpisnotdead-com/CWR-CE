@@ -188,7 +188,7 @@ public:
 	int maxrecurse;
   public:
     Preproc();
-    bool Process(QOStream* out, const char* name);
+    bool Process(QOStream* out, const char* name, bool allowPlainText = false);
 
   protected:
 	virtual void AtBeginLine(QOStream &out) {}

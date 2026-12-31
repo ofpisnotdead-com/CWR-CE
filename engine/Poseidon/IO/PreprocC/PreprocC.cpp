@@ -63,7 +63,7 @@ class Preprocessor : public Preproc
 bool CPreprocessorFunctions::Preprocess(QOStream& out, const char* name)
 {
     Preprocessor preprocessor;
-    if (!preprocessor.Process(&out, name))
+    if (!preprocessor.Process(&out, name, true))
     {
         Poseidon::Foundation::ErrorMessage("Preprocessor failed on file %s - error %d.", name, preprocessor.error);
         return false;

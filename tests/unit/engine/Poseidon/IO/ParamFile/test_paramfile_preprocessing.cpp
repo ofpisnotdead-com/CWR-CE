@@ -1040,3 +1040,52 @@ TEST_CASE("Macro expansion retains outer arguments across nested calls", "[param
     CHECK(expanded.find("label = \"example\";") != std::string_view::npos);
     CHECK(expanded.find("text = \"x 123 / path\" end;") != std::string_view::npos);
 }
+
+TEST_CASE("Plain config copy matches preprocessing", "[paramfile][preproc]")
+{
+    class PlainInput : public Poseidon::Preproc
+    {
+        QIStream _input;
+
+      public:
+        explicit PlainInput(std::string_view input) : _input(input.data(), static_cast<int>(input.size())) {}
+
+      private:
+        QIStream* OnEnterInclude(const char*) override { return &_input; }
+        void OnExitInclude(QIStream*) override {}
+    };
+
+    std::string input(5000, ' ');
+    input += "class Test {\r\n\tpath = \"path\\to/file\";\r\n";
+    input += "\ttext = \"first\r\n  second\";\r\n};";
+    SECTION("plain text") {}
+    SECTION("multiline quote across copied blocks")
+    {
+        input += "\r\nlongText = \"the first line spans several blocks before its newline\r\n"
+                 "     the next line retains its spaces inside the quotes.\";\r\n";
+    }
+    SECTION("comment delimiter at a block boundary")
+    {
+        input += "\nvalue = 12345678";
+        input += "/\r* comment */ 9;";
+    }
+    SECTION("block comment")
+    {
+        input += "/* comment */\r\n";
+    }
+    SECTION("directive")
+    {
+        input += "\r\n#define X 1\r\nvalue = X;";
+    }
+    SECTION("line continuation")
+    {
+        input += "\\"
+                 "\r\nnext = 1;";
+    }
+
+    PlainInput control(input), fast(input);
+    QOStream expected, actual;
+    REQUIRE(control.Process(&expected, "plain-config.cpp"));
+    REQUIRE(fast.Process(&actual, "plain-config.cpp", true));
+    CHECK(std::string_view(actual.str(), actual.pcount()) == std::string_view(expected.str(), expected.pcount()));
+}

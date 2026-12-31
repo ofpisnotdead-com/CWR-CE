@@ -1,8 +1,14 @@
 #include <Poseidon/IO/PreprocC/Preproc.h>
 #include <stdio.h>
 #include <algorithm>
+#include <climits>
+#include <memory>
 #include <string_view>
 #include <Poseidon/Foundation/Framework/Log.hpp>
+
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 #define LexItem PreprocLexItem
 
@@ -234,8 +240,72 @@ bool Preproc::DefineSymb::SetParam(int position, const char* text, MacroParams& 
     return true;
 }
 
-bool Preproc::Process(QOStream* out, const char* name)
+static bool CopyPlainConfig(QIStream& in, QOStream& out)
 {
+    const int size = in.rest();
+    if (size < 4096 || size >= INT_MAX - out.tellp() || in.fail())
+        return false;
+    const auto* begin = reinterpret_cast<const unsigned char*>(in.act());
+    const auto* end = begin + size;
+    if (memchr(begin, '#', size) || memchr(begin, '\0', size))
+        return false;
+
+    const std::unique_ptr<char[]> text(new char[static_cast<std::size_t>(size) + 1]);
+    auto* write = text.get();
+    *write++ = '\n';
+    bool quoted = false;
+    bool leading = true;
+    for (const auto* read = begin; read != end;)
+    {
+        const auto* chunkEnd = read + 1;
+#if defined(__SSE2__) || defined(_M_X64)
+        if (!leading && end - read >= 16)
+        {
+            chunkEnd = read + 16;
+            const auto part = _mm_loadu_si128(reinterpret_cast<const __m128i*>(read));
+            const auto exceptional = _mm_or_si128(
+                _mm_or_si128(_mm_cmpeq_epi8(part, _mm_set1_epi8('\r')), _mm_cmpeq_epi8(part, _mm_set1_epi8('\n'))),
+                _mm_or_si128(_mm_cmpeq_epi8(part, _mm_set1_epi8('/')), _mm_cmpeq_epi8(part, _mm_set1_epi8('\\'))));
+            if (_mm_movemask_epi8(exceptional) == 0)
+            {
+                auto quotes = static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(part, _mm_set1_epi8('"'))));
+                quotes ^= quotes >> 8;
+                quotes ^= quotes >> 4;
+                quotes ^= quotes >> 2;
+                quotes ^= quotes >> 1;
+                quoted ^= (quotes & 1) != 0;
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(write), part);
+                write += 16;
+                read = chunkEnd;
+                continue;
+            }
+        }
+#endif
+        for (; read != chunkEnd; ++read)
+        {
+            const auto c = *read;
+            if (c == '\r' || (leading && c < 33 && c != '\n'))
+                continue;
+            if (c == '/' || c == '\\')
+            {
+                auto* next = read + 1;
+                while (next != end && *next == '\r')
+                    ++next;
+                if (next != end && ((c == '/' && (*next == '/' || *next == '*')) || (c == '\\' && *next == '\n')))
+                    return false;
+            }
+            quoted ^= c == '"';
+            leading = c == '\n' && !quoted;
+            *write++ = static_cast<char>(c);
+        }
+    }
+    out.write(text.get(), static_cast<int>(write - text.get()));
+    return true;
+}
+
+bool Preproc::Process(QOStream* out, const char* name, bool allowPlainText)
+{
+    const bool freshInput = this->out == nullptr;
     this->out = out;
     curline = 0;
     error = prNoError;
@@ -247,6 +317,12 @@ bool Preproc::Process(QOStream* out, const char* name)
         error = prStreamOpenError;
         return false;
     }
+    if (allowPlainText && freshInput && CopyPlainConfig(*in, *out))
+    {
+        OnExitInclude(in);
+        return true;
+    }
+
     item = lxNewLine;
     AtBeginLine(*out);
     bool ret = GlobalScan(*in, out);
