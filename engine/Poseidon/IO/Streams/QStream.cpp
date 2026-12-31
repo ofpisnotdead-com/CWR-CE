@@ -8,6 +8,7 @@
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#include <Poseidon/Foundation/Common/Filenames.hpp>
 
 #ifdef _WIN32
 #include <io.h>
@@ -201,16 +202,12 @@ QIFStream::~QIFStream()
     DoDestruct();
 }
 
-static inline char normSlash(char c)
-{
-    return (c == '\\') ? '/' : c;
-}
-
 int CmpStartStr(const char* str, const char* start)
 {
+    using Foundation::NormalizePathSeparator;
     while (*start)
     {
-        if (normSlash(myLower(*str++)) != normSlash(myLower(*start++)))
+        if (NormalizePathSeparator(myLower(*str++)) != NormalizePathSeparator(myLower(*start++)))
         {
             return 1;
         }
