@@ -1,3 +1,4 @@
+#include <Poseidon/IO/ParamFile/ConfigEvaluationScope.hpp>
 
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
@@ -10,6 +11,30 @@
 
 namespace Poseidon
 {
+thread_local ConfigEvaluationScope* ConfigEvaluationScope::_current;
+
+ConfigEvaluationScope::ConfigEvaluationScope(std::function<void()> beforeEvaluation)
+    : _previous(_current), _beforeEvaluation(std::move(beforeEvaluation))
+{
+    _current = this;
+}
+
+ConfigEvaluationScope::~ConfigEvaluationScope()
+{
+    _current = _previous;
+}
+
+void ConfigEvaluationScope::Record()
+{
+    for (auto* scope = _current; scope; scope = scope->_previous)
+    {
+        if (scope->_evaluated)
+            continue;
+        scope->_evaluated = true;
+        scope->_beforeEvaluation();
+    }
+}
+
 // EvaluatorFunctions implementation backed by the game state. The *Internal
 // variants skip the game-state context init/deinit that the plain variants do.
 class GameStateEvaluatorFunctions : public EvaluatorFunctions
@@ -106,6 +131,7 @@ void GameStateEvaluatorFunctions::SaveVariables(SerializeBinStream& f, GameVarSp
 
 float GameStateEvaluatorFunctions::EvaluateFloat(const char* expr, GameVarSpace* vars)
 {
+    ConfigEvaluationScope::Record();
     float arithmetic;
     if (GGameState.TryEvaluateConfigArithmetic(expr, arithmetic))
         return arithmetic;
@@ -117,22 +143,27 @@ float GameStateEvaluatorFunctions::EvaluateFloat(const char* expr, GameVarSpace*
 
 float GameStateEvaluatorFunctions::EvaluateFloatInternal(const char* expr)
 {
+    ConfigEvaluationScope::Record();
     GameValue result = GGameState.Evaluate(expr);
     return result;
 }
 
 RString GameStateEvaluatorFunctions::EvaluateStringInternal(const char* expr)
 {
+    ConfigEvaluationScope::Record();
     return GGameState.Evaluate(expr).GetText();
 }
 
 void GameStateEvaluatorFunctions::ExecuteInternal(const char* expr)
 {
+    ConfigEvaluationScope::Record();
     GGameState.Execute(expr);
 }
 
 void GameStateEvaluatorFunctions::VarSetFloatInternal(const char* name, float value, bool readOnly, bool forceLocal)
 {
+    if (!forceLocal)
+        ConfigEvaluationScope::Record();
     GGameState.VarSet(name, GameValue(value), readOnly, forceLocal);
 }
 

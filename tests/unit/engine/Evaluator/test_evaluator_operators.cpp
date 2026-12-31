@@ -2,6 +2,9 @@
 #include <catch2/catch_approx.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Evaluator/express.hpp>
+#include <Poseidon/IO/ParamFile/ConfigEvaluationScope.hpp>
+#include <Poseidon/IO/ParamFile/InitLibraryElement.hpp>
+#include <Poseidon/IO/ParamFile/ParamFile.hpp>
 #include "evaluator_fixture.hpp"
 #include <string.h>
 #include <Poseidon/Foundation/Containers/Array.hpp>
@@ -66,6 +69,23 @@ TEST_CASE("Config arithmetic preserves numeric evaluator semantics", "[evaluator
         CHECK_FALSE(state.TryEvaluateConfigArithmetic("2+3", result));
         CHECK(static_cast<float>(state.Evaluate("2+3")) == 103);
     }
+}
+
+TEST_CASE("Config arithmetic keeps evaluation notifications on value reads", "[paramfile][config-arithmetic]")
+{
+    EvaluatorFixture fixture;
+    InitParamFileEvaluator();
+    ParamFile config;
+    config.Add("slots", RStringB("1+16+10*256+2*4096+2+4*32"));
+    config.SetFile(&config);
+
+    int evaluations = 0;
+    const Poseidon::ConfigEvaluationScope scope([&] { ++evaluations; });
+    const auto* slots = config.FindEntry("slots");
+    REQUIRE(slots != nullptr);
+    CHECK(slots->GetInt() == 10899);
+    CHECK(static_cast<float>(*slots) == 10899.0f);
+    CHECK(evaluations == 1);
 }
 
 // ============================================================================
