@@ -63,6 +63,7 @@ enum PreprocLexItem
 class Preproc  
   {
   QOStream *out;
+  bool _reportMissingInclude;
   std::optional<QOStream> _definitionBuffer;
   std::deque<QOStream> _argumentBuffers;
   std::size_t _argumentDepth = 0;
@@ -187,7 +188,7 @@ public:
 	PreprocessError error;
 	int maxrecurse;
   public:
-    Preproc();
+    explicit Preproc(bool reportMissingInclude = true);
     bool Process(QOStream* out, const char* name, bool allowPlainText = false);
 
   protected:
