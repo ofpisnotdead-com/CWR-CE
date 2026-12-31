@@ -6,6 +6,9 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/Memory/FastAlloc.hpp>
 
+#include <array>
+#include <mutex>
+
 #include <Poseidon/Foundation/Containers/CompactBuf.hpp>
 #include <Poseidon/Foundation/Containers/HashMap.hpp>
 
@@ -40,6 +43,9 @@ inline String* CreateString(const char* a, const char* b)
 // allocation, split lazily on the first mutation.
 class RString
 {
+    template <class RStringType>
+    friend class RStringBankT;
+
   protected:
     Ref<String> _ref;
 
@@ -190,15 +196,7 @@ template <>
 struct MapClassTraits<RStringI>
 {
     typedef const char* KeyType;
-    static unsigned int CalculateHashValue(KeyType key)
-    {
-        unsigned int nHash = 0;
-        while (*key)
-        {
-            nHash = nHash * 32 + nHash + tolower(*key++);
-        }
-        return nHash;
-    }
+    static unsigned int CalculateHashValue(KeyType key) { return CalculateStringHashValueCI(key); }
 
     static int CmpKey(KeyType k1, KeyType k2) { return strcmpi(k1, k2); }
 
@@ -209,27 +207,36 @@ struct MapClassTraits<RStringI>
 template <class RStringType>
 class RStringBankT
 {
-    // Note: keep strings sorted; maintain a first-letter index table (256 entries)
     typedef MapStringToClass<RStringType, AutoArray<RStringType>> RStringBankType;
 
-    RStringBankType _bank;
+    struct Shard
+    {
+        std::mutex mutex;
+        RStringBankType strings;
+    };
 
-    // Items are reference-counted; an item dropping to a single reference is unused
-    // and gets removed on Compact().
+    std::array<Shard, 32> _shards;
+
+    Shard& GetShard(const char* key)
+    {
+        const auto hash = MapClassTraits<RStringType>::CalculateHashValue(key);
+        return _shards[(hash ^ (hash >> 16)) & (_shards.size() - 1)];
+    }
 
   public:
     RStringBankT();
     ~RStringBankT();
     void Clear();
 
-    static bool IsNull(const RStringType& value) { return RStringBankType::IsNull(value); }
-    static bool NotNull(const RStringType& value) { return RStringBankType::NotNull(value); }
+    static bool IsNull(const RStringType& value) { return value._ref.IsNull(); }
+    static bool NotNull(const RStringType& value) { return value._ref.NotNull(); }
     static RStringType& Null() { return RStringBankType::Null(); }
 
-    const RStringType& Get(const char* t);
-    const RStringType& Add(const char* t);
+    RStringType Get(const char* t);
+    RStringType Add(const char* t);
 
     void Unregister(const char* str);
+    void Release(Ref<String>& ref);
 
     void Compact();
 };
@@ -238,8 +245,6 @@ class RStringBankT
 template <class RStringType, RStringBankT<RStringType>& (*GetBank)()>
 class RStringBT : public RStringType
 {
-    typedef RStringBankT<RStringType> RStringBankType;
-
     void Free();
     void Copy(const RStringBT& src) { this->_ref = src._ref; }
 
@@ -313,72 +318,29 @@ using ::Poseidon::Foundation::RStringIBEmpty;
 template <class RStringType, RStringBankT<RStringType>& (*GetBank)()>
 RStringBT<RStringType, GetBank>::RStringBT(const char* str)
 {
-    // search for string
-    if (!str)
-    {
-        return;
-    }
-    const RStringType& rstr = GetBank().Get(str);
-    if (GetBank().NotNull(rstr))
-    {
-        RStringType::operator=(rstr);
-    }
-    else
-    {
-        const RStringType& rstr = GetBank().Add(str);
-        PoseidonAssert(GetBank().NotNull(rstr));
-        RStringType::operator=(rstr);
-    }
+    if (str)
+        RStringType::operator=(GetBank().Add(str));
 }
 
 template <class RStringType, RStringBankT<RStringType>& (*GetBank)()>
-RStringBT<RStringType, GetBank>::RStringBT(RString str)
+RStringBT<RStringType, GetBank>::RStringBT(RString str) : RStringBT(str.Data())
 {
-    // search for string
-    if (!str)
-    {
-        return;
-    }
-    const RStringType& rstr = GetBank().Get(str);
-    if (GetBank().NotNull(rstr))
-    {
-        RStringType::operator=(rstr);
-    }
-    else
-    {
-        const RStringType& rstr = GetBank().Add(str);
-        PoseidonAssert(GetBank().NotNull(rstr));
-        RStringType::operator=(rstr);
-    }
 }
 
 template <class RStringType, RStringBankT<RStringType>& (*GetBank)()>
-RStringBT<RStringType, GetBank>::RStringBT(RStringType str)
+RStringBT<RStringType, GetBank>::RStringBT(RStringType str) : RStringBT(str.Data())
 {
-    // search for string
-    if (!str)
-        return;
-    const RStringType& rstr = GetBank().Get(str);
-    if (RStringBankType::NotNull(rstr))
-    {
-        RStringType::operator=(rstr);
-    }
-    else
-    {
-        const RStringType& rstr = GetBank().Add(str);
-        PoseidonAssert(RStringBankType::NotNull(rstr));
-        RStringType::operator=(rstr);
-    }
 }
 
 template <class RStringType, RStringBankT<RStringType>& (*GetBank)()>
 void RStringBT<RStringType, GetBank>::Free()
 {
-    if (this->_ref && this->_ref->RefCounter() == 2)
-    {
-        GetBank().Unregister(*this);
-    }
-    this->_ref.Free();
+    if (!this->_ref)
+        return;
+    if (this->_ref->TryReleaseShared())
+        this->_ref.SetRef(nullptr);
+    else
+        GetBank().Release(this->_ref);
 }
 
 template <class RStringType, class RStringBankType>
@@ -412,30 +374,40 @@ template <class RStringType>
 RStringBankT<RStringType>::~RStringBankT()
 {
     LOG_DEBUG(Core, "RStringBank destruct");
-    _bank.ForEach(CheckRefsWeak);
-    _bank.Clear();
+    for (auto& shard : _shards)
+    {
+        const std::lock_guard lock(shard.mutex);
+        shard.strings.ForEach(CheckRefsWeak);
+        shard.strings.Clear();
+    }
 }
 
 template <class RStringType>
 void RStringBankT<RStringType>::Clear()
 {
     LOG_DEBUG(Core, "RStringBank clear");
-    _bank.ForEach(CheckRefsWeak);
-    _bank.Clear();
+    for (auto& shard : _shards)
+    {
+        const std::lock_guard lock(shard.mutex);
+        shard.strings.ForEach(CheckRefsWeak);
+        shard.strings.Clear();
+    }
 }
 
 template <class RStringType>
-const RStringType& RStringBankT<RStringType>::Add(const char* t)
+RStringType RStringBankT<RStringType>::Add(const char* t)
 {
-    // we are sure string is not in bank
-    const RStringType& str = _bank[t];
+    auto& shard = GetShard(t);
+    const std::lock_guard lock(shard.mutex);
+    auto& bank = shard.strings;
+    const RStringType& str = bank[t];
     if (NotNull(str))
     {
         return str;
     }
     RStringType newstr(t);
-    _bank.Add(newstr);
-    return _bank[newstr];
+    bank.Add(newstr);
+    return newstr;
 }
 
 template <class RStringType, class RStringBankType>
@@ -453,7 +425,11 @@ static void DeleteUnused(RStringType& str, RStringBankType* bank, void* context)
 template <class RStringType>
 void RStringBankT<RStringType>::Compact()
 {
-    _bank.ForEach(DeleteUnused);
+    for (auto& shard : _shards)
+    {
+        const std::lock_guard lock(shard.mutex);
+        shard.strings.ForEach(DeleteUnused);
+    }
 }
 
 #define RStringBVal const RStringB&
@@ -484,14 +460,28 @@ inline RString operator+(const RString& a, const RString& b)
 #endif
 
 template <class RStringType>
-inline const RStringType& RStringBankT<RStringType>::Get(const char* t)
+inline RStringType RStringBankT<RStringType>::Get(const char* t)
 {
-    return _bank[t];
+    auto& shard = GetShard(t);
+    const std::lock_guard lock(shard.mutex);
+    return shard.strings[t];
 }
 template <class RStringType>
 inline void RStringBankT<RStringType>::Unregister(const char* str)
 {
-    _bank.Remove(str);
+    auto& shard = GetShard(str);
+    const std::lock_guard lock(shard.mutex);
+    shard.strings.Remove(str);
+}
+
+template <class RStringType>
+void RStringBankT<RStringType>::Release(Ref<String>& ref)
+{
+    auto& shard = GetShard(ref->Data());
+    const std::lock_guard lock(shard.mutex);
+    if (ref->RefCounter() == 2 && shard.strings[ref->Data()].Data() == ref->Data())
+        shard.strings.Remove(ref->Data());
+    ref.Free();
 }
 
 } // namespace Poseidon::Foundation
