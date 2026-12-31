@@ -471,29 +471,36 @@ bool SaveToFile(HANDLE file, RString value)
     BOOL ok = WriteFile(file, &len, size, &size, nullptr);
     return ok != FALSE;
 }
-// Opening may be deferred: this may only remember the parameters and perform the
-// real open later. beforeOpen is called once the header is loaded, to decide
-// whether the bank should be loaded.
-bool QFBank::open(RString name, OpenCallback beforeOpen, BankContextBase* context)
+static RString BankFilename(const RString& name)
 {
     char fullName[1024];
     snprintf(fullName, sizeof(fullName), "%s", (const char*)name);
     strncat(fullName, ".pbo", sizeof(fullName) - strlen(fullName) - 1);
+    return fullName;
+}
 
-    HANDLE handle = OpenFileForRead(fullName);
-    if (handle == INVALID_HANDLE_VALUE)
-    {
-        Foundation::ErrorMessage("Cannot open file '%s'", fullName);
-        _openName = "";
-        return false;
-    }
-    CloseHandle(handle);
-    _openName = fullName;
-
+void QFBank::SetOpenParameters(RString filename, OpenCallback beforeOpen, BankContextBase* context)
+{
+    _openName = std::move(filename);
     _openBeforeOpenCallback = beforeOpen;
     _openContext = context;
     _files.Clear();
     _error = false;
+}
+
+// The callback runs when Load reads the header.
+bool QFBank::open(RString name, OpenCallback beforeOpen, BankContextBase* context)
+{
+    RString filename = BankFilename(name);
+    HANDLE handle = OpenFileForRead(filename);
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        Foundation::ErrorMessage("Cannot open file '%s'", (const char*)filename);
+        _openName = "";
+        return false;
+    }
+    CloseHandle(handle);
+    SetOpenParameters(std::move(filename), beforeOpen, context);
     return true;
 }
 
@@ -532,6 +539,176 @@ static QFBankFunctions& GetDefaultQFBankFunctions()
 // instance until a real implementation registers.
 QFBankFunctions* QFBank::_defaultFunctions = nullptr;
 
+struct QFBank::Header
+{
+    BankHeaderReader reader;
+    FileInfoO entry;
+    int64_t payloadSize = 0;
+    RString encryption;
+
+    explicit Header(HANDLE handle) : reader(handle) {}
+};
+
+void QFBank::AttachReadHandle(WINHANDLE handle)
+{
+    _handle = handle;
+#ifdef _WIN32
+    _handleOverlapped =
+        CreateFile(_openName, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    if (_handleOverlapped == INVALID_HANDLE_VALUE)
+        _handleOverlapped = nullptr;
+#endif
+}
+
+bool QFBank::ReadHeader(Header& bankHeader)
+{
+    auto& header = bankHeader.reader;
+    auto& info = bankHeader.entry;
+    auto& startOffset = bankHeader.payloadSize;
+    for (;;)
+    {
+        LoadFileInfo(info, header);
+
+        info.startOffset = static_cast<int>(startOffset);
+        startOffset += info.length;
+        if (info.name.GetLength() <= 0 || startOffset < 0 || startOffset > INT_MAX)
+        {
+            break;
+        }
+
+        _files.Add(info);
+    }
+    const bool hasProperties =
+        _files.NItems() == 0 && info.compressedMagic == VersionMagic && info.length == 0 && info.time == 0;
+    if (hasProperties)
+    {
+        // read properties
+        for (;;)
+        {
+            RString name = LoadHeaderProperty(header);
+            if (name.GetLength() == 0)
+            {
+                break;
+            }
+            RString value = LoadHeaderProperty(header);
+            QFProperty& prop = _properties.Append();
+            prop.name = name;
+            prop.value = value;
+        }
+    }
+
+    if (_openBeforeOpenCallback)
+    {
+        header.SyncFilePosition();
+        if (!_openBeforeOpenCallback(this, _openContext))
+        {
+            if (!hasProperties)
+                _files.Clear();
+            CloseHandle(_handle), _handle = nullptr;
+            _error = true;
+            return false;
+        }
+    }
+
+    if (hasProperties)
+    {
+        bankHeader.encryption = GetProperty("encryption");
+        if (bankHeader.encryption.GetLength() == 0)
+        {
+            for (;;)
+            {
+                LoadFileInfo(info, header);
+
+                info.startOffset = startOffset;
+                startOffset += info.length;
+                if (info.name.GetLength() <= 0)
+                {
+                    break;
+                }
+
+                _files.Add(info);
+            }
+        }
+    }
+    return true;
+}
+
+bool QFBank::ReadEncryptedHeader(Header& bankHeader)
+{
+    auto& header = bankHeader.reader;
+    auto& info = bankHeader.entry;
+    auto& startOffset = bankHeader.payloadSize;
+    const auto& encryption = bankHeader.encryption;
+    int headersSize = LoadInt(header);
+    int headersEncodedSize = LoadInt(header);
+    // Both sizes come straight off the wire; reject negative or absurd values
+    // before they drive a Temp<char> allocation (a negative int becomes a
+    // near-2^64 size_t). A PBO header block far above this is malformed.
+    constexpr int kMaxHeaderBytes = 64 * 1024 * 1024;
+    if (headersSize < 0 || headersSize > kMaxHeaderBytes || headersEncodedSize < 0 ||
+        headersEncodedSize > kMaxHeaderBytes)
+    {
+        CloseHandle(_handle), _handle = nullptr;
+        _error = true;
+        return false;
+    }
+    // read encoded headers into memory
+    Temp<char> headers(headersEncodedSize);
+    DWORD rd = 0;
+    header.SyncFilePosition();
+    ReadFile(_handle, headers.Data(), headers.Size(), &rd, nullptr);
+    if (rd == static_cast<DWORD>(headers.Size()))
+    {
+        Ref<IFilebankEncryption> ss = CreateFilebankEncryption(encryption, nullptr);
+        if (ss)
+        {
+            QIStream headersEncoded(headers.Data(), headers.Size());
+            Temp<char> headerDecodedData(headersSize);
+            ss->Decode(headerDecodedData.Data(), headerDecodedData.Size(), headersEncoded);
+            QIStream headersDecoded(headerDecodedData.Data(), headerDecodedData.Size());
+            for (;;)
+            {
+                LoadFileInfo(info, headersDecoded);
+
+                info.startOffset = startOffset;
+                startOffset += info.length;
+                if (info.name.GetLength() <= 0)
+                {
+                    break;
+                }
+
+                _files.Add(info);
+            }
+        }
+    }
+    return true;
+}
+
+uint32_t QFBank::SeekPayloadEnd(int headerSize, int64_t payloadSize)
+{
+    // filemapping uses offset from end of header; direct access uses file offset
+    if (_files.NItems() > 0)
+    {
+        // !!! avoid GetTable when NItems == 0
+        for (int i = 0; i < _files.NTables(); i++)
+        {
+            AutoArray<FileInfoO>& container = _files.GetTable(i);
+            for (int j = 0; j < container.Size(); j++)
+            {
+                FileInfoO& info = container[j];
+                // int64 add then truncate: a corrupt bank's offset + headerSize
+                // could overflow int (UB); a bogus result fails later on read.
+                info.startOffset = static_cast<int>(static_cast<int64_t>(info.startOffset) + headerSize);
+            }
+        }
+    }
+    const auto end = payloadSize + headerSize;
+    const DWORD position = SetFilePointer(_handle, end, nullptr, FILE_BEGIN);
+    if (static_cast<int>(position) == end)
+        _pos = position;
+    return position;
+}
+
 bool QFBank::Load()
 {
     if (!_locked)
@@ -564,185 +741,27 @@ bool QFBank::Load()
     }
     else
     {
-        _handle = (WINHANDLE)(intptr_t)handle;
+        AttachReadHandle((WINHANDLE)(intptr_t)handle);
 #ifdef _WIN32
-        _handleOverlapped =
-            CreateFile(_openName, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
-        if (!_handleOverlapped || _handleOverlapped == INVALID_HANDLE_VALUE)
-        {
-            _handleOverlapped = nullptr;
+        if (!_handleOverlapped)
             LOG_DEBUG(Core, "Cannot open overlapped file access on {}", (const char*)_openName);
-        }
 #endif
     }
 
     _pos = _wantPos = 0;
-    // int64: a tampered bank with huge per-file lengths must not overflow the
-    // running offset (UB); a sum past int range means a corrupt bank — stop.
-    int64_t startOffset = 0;
-    FileInfoO info;
-    BankHeaderReader header((HANDLE)(intptr_t)_handle);
-    for (;;)
-    {
-        LoadFileInfo(info, header);
+    Header header((HANDLE)(intptr_t)_handle);
+    if (!ReadHeader(header) || (header.encryption.GetLength() > 0 && !ReadEncryptedHeader(header)))
+        return false;
 
-        info.startOffset = static_cast<int>(startOffset);
-        startOffset += info.length;
-        if (info.name.GetLength() <= 0 || startOffset < 0 || startOffset > INT_MAX)
-        {
-            break;
-        }
-
-        _files.Add(info);
-    }
-    // if bank is empty, it may be "new bank" with product identification
-    // check if there is normal terminator, or special
-    if (_files.NItems() == 0 && info.compressedMagic == VersionMagic && info.length == 0 && info.time == 0)
-    {
-        // read properties
-        for (;;)
-        {
-            RString name = LoadHeaderProperty(header);
-            if (name.GetLength() == 0)
-            {
-                break;
-            }
-            RString value = LoadHeaderProperty(header);
-            QFProperty& prop = _properties.Append();
-            prop.name = name;
-            prop.value = value;
-        }
-
-        if (_openBeforeOpenCallback)
-        {
-            header.SyncFilePosition();
-            bool ok = _openBeforeOpenCallback(this, _openContext);
-            if (!ok)
-            {
-                CloseHandle(_handle), _handle = nullptr;
-                _error = true;
-                return false;
-            }
-        }
-
-        // read normal file headers
-        RString encryption = GetProperty("encryption");
-        if (encryption.GetLength() > 0)
-        {
-            // we need to load encrypted headers
-            // for this we need to know headers encrypted size
-            // load decoded size
-            int headersSize = LoadInt(header);
-            int headersEncodedSize = LoadInt(header);
-            // Both sizes come straight off the wire; reject negative or absurd values
-            // before they drive a Temp<char> allocation (a negative int becomes a
-            // near-2^64 size_t). A PBO header block far above this is malformed.
-            constexpr int kMaxHeaderBytes = 64 * 1024 * 1024;
-            if (headersSize < 0 || headersSize > kMaxHeaderBytes || headersEncodedSize < 0 ||
-                headersEncodedSize > kMaxHeaderBytes)
-            {
-                CloseHandle(_handle), _handle = nullptr;
-                _error = true;
-                return false;
-            }
-            // read encoded headers into memory
-            Temp<char> headers(headersEncodedSize);
-            DWORD rd = 0;
-            header.SyncFilePosition();
-            ReadFile(_handle, headers.Data(), headers.Size(), &rd, nullptr);
-            if (rd == static_cast<DWORD>(headers.Size()))
-            {
-                Ref<IFilebankEncryption> ss = CreateFilebankEncryption(encryption, nullptr);
-                if (ss)
-                {
-                    QIStream headersEncoded(headers.Data(), headers.Size());
-                    Temp<char> headerDecodedData(headersSize);
-                    ss->Decode(headerDecodedData.Data(), headerDecodedData.Size(), headersEncoded);
-                    QIStream headersDecoded(headerDecodedData.Data(), headerDecodedData.Size());
-                    for (;;)
-                    {
-                        LoadFileInfo(info, headersDecoded);
-
-                        info.startOffset = startOffset;
-                        startOffset += info.length;
-                        if (info.name.GetLength() <= 0)
-                        {
-                            break;
-                        }
-
-                        _files.Add(info);
-                    }
-                }
-            }
-        }
-        else
-        {
-            for (;;)
-            {
-                LoadFileInfo(info, header);
-
-                info.startOffset = startOffset;
-                startOffset += info.length;
-                if (info.name.GetLength() <= 0)
-                {
-                    break;
-                }
-
-                _files.Add(info);
-            }
-        }
-    }
-    else
-    {
-        if (_openBeforeOpenCallback)
-        {
-            header.SyncFilePosition();
-            bool ok = _openBeforeOpenCallback(this, _openContext);
-            if (!ok)
-            {
-                _files.Clear();
-                CloseHandle(_handle), _handle = nullptr;
-                _error = true;
-                return false;
-            }
-        }
-    }
-
-    header.SyncFilePosition();
-    int headerSize = SetFilePointer(_handle, 0, nullptr, FILE_CURRENT);
+    header.reader.SyncFilePosition();
+    const int headerSize = SetFilePointer(_handle, 0, nullptr, FILE_CURRENT);
     BEG_SERIALIZE
-    // filemapping uses offset from end of header; direct access uses file offset
-    if (_files.NItems() > 0)
-    {
-        // !!! avoid GetTable when NItems == 0
-        for (int i = 0; i < _files.NTables(); i++)
-        {
-            AutoArray<FileInfoO>& container = _files.GetTable(i);
-            for (int j = 0; j < container.Size(); j++)
-            {
-                FileInfoO& info = container[j];
-                // int64 add then truncate: a corrupt bank's offset + headerSize
-                // could overflow int (UB); a bogus result fails later on read.
-                info.startOffset = static_cast<int>(static_cast<int64_t>(info.startOffset) + headerSize);
-            }
-        }
-    }
-    startOffset += headerSize;
-    // check integrity - try to seek end of file
-    DWORD checkEof = SetFilePointer(_handle, startOffset, nullptr, FILE_BEGIN);
-    if ((int)checkEof != startOffset)
-    {
+    const DWORD checkEof = SeekPayloadEnd(headerSize, header.payloadSize);
+    if (static_cast<int>(checkEof) != header.payloadSize + headerSize)
         Foundation::ErrorMessage("Data file too short '%s'.", (const char*)_openName);
-    }
-    else
-    {
-        _pos = checkEof;
-    }
 
-    // do not map headers, only file content
     _fileAccess =
         QFileAccess::TryOpenMappedBankAccess((HANDLE)(intptr_t)_handle, checkEof - headerSize, (const char*)_openName);
-
     ScanPatchFiles(_prefix, RString());
 
     END_SERIALIZE
