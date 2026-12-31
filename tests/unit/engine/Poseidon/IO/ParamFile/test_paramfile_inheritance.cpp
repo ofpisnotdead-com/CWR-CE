@@ -7,6 +7,7 @@
 #include <string.h>
 #include <catch2/catch_message.hpp>
 #include <string>
+#include <utility>
 
 // Phase 5: ParamFile Inheritance & Merging
 // This file tests class inheritance and config merging functionality.
@@ -1004,6 +1005,66 @@ TEST_CASE("Scoped small classes fold the first letter of config names", "[paramf
     CHECK(config.FindEntry("alpha") == &config.GetEntry(0));
     CHECK(config.FindEntry("BETA") == &config.GetEntry(1));
     CHECK(config.FindEntry("Alpine") == nullptr);
+}
+
+TEST_CASE("Merging an unowned class interns its empty owner", "[paramfile][merge][owner]")
+{
+    ParamFile addon;
+    const auto* source = addon.AddClass("Unowned");
+    const RStringB empty("");
+    REQUIRE(source->GetOwner() != empty);
+
+    ParamFile merged;
+    merged.Update(addon);
+    const auto* result = merged.GetClass("Unowned");
+    REQUIRE(result != nullptr);
+    CHECK(result->GetOwner() == empty);
+}
+
+TEST_CASE("Owned addon merge transfers independent entries and resolves inherited classes", "[paramfile][merge]")
+{
+    const char* text = "class Base { value = 2; };\n"
+                       "class Derived : Base { extra = 3; };\n"
+                       "class Bundle { class Part { values[] = {4, 5}; }; };\n"
+                       "label = \"addon\";\n"
+                       "class Restricted { property = 6; };\n";
+    QIStream input(text, strlen(text));
+    ParamFile addon;
+    addon.Parse(input);
+    addon.SetOwner("ExampleAddon");
+
+    const auto* bundle = addon.GetClass("Bundle");
+    const auto* part = bundle->GetClass("Part");
+    const auto* label = addon.FindEntry("label");
+    const auto* derived = addon.GetClass("Derived");
+    auto* restricted = addon.FindEntry("Restricted");
+    REQUIRE(restricted != nullptr);
+    restricted->SetAccessMode(PAReadOnly);
+
+    ParamFile merged;
+    auto* existingBase = merged.AddClass("Base");
+    existingBase->Add("fromBaseGame", 1);
+    merged.UpdateFromAddon(std::move(addon));
+    merged.SetFile(&merged);
+
+    const auto* mergedBundle = merged.GetClass("Bundle");
+    CHECK(merged.GetClass("Base") == existingBase);
+    CHECK(merged.GetClass("Derived") != derived);
+    CHECK(merged.GetClass("Restricted") != restricted);
+    CHECK(mergedBundle == bundle);
+    CHECK(merged.FindEntry("label") == label);
+    CHECK(mergedBundle->GetParent() == &merged);
+    const auto* mergedPart = mergedBundle->GetClass("Part");
+    CHECK(mergedPart == part);
+    CHECK(mergedPart->GetParent() == mergedBundle);
+
+    addon.Clear();
+    CHECK(merged.GetClass("Derived")->FindEntry("fromBaseGame")->GetInt() == 1);
+    CHECK(merged.GetClass("Derived")->FindEntry("value")->GetInt() == 2);
+    CHECK(merged.GetClass("Restricted")->GetAccessMode() == PADefault);
+    CHECK(merged.GetClass("Restricted")->FindEntry("property")->GetInt() == 6);
+    CHECK((*mergedPart->FindEntry("values"))[1].GetInt() == 5);
+    CHECK(std::string(mergedBundle->GetOwner().Data()) == "exampleaddon");
 }
 
 TEST_CASE("Large text config resolves base classes case insensitively", "[paramfile][inherit]")

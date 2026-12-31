@@ -25,7 +25,7 @@ class AddonInfo
 struct AddonDependency
 {
     bool                    preloaded;
-    const ParamFile*        addon;
+    ParamFile* addon;
     AutoArray<const ParamFile*> dependsOn;
 
     void Resolved(const AddonDependency& dep);

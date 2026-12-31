@@ -228,6 +228,10 @@ class ParamClass : public ParamEntry
     //! owner - can be used to determine if class can be accessed
     RStringB _owner;
 
+    void UpdateEntries(const ParamClass& source, ParamClass* ownedSource);
+    bool CanMoveAddonSubtree() const;
+    bool TakeAddonEntry(SRef<ParamEntry>& sourceEntry);
+
   public:
     bool IsClass() const override { return true; }
     const ParamClass* GetClassInterface() const override { return this; }
@@ -253,6 +257,7 @@ class ParamClass : public ParamEntry
     void ReserveEntries(int count) override;
 
     void Update(const ParamClass& source);
+    void UpdateFromAddon(ParamClass&& source);
 
     ParamEntry* FindEntry(const RStringB& name, IParamVisibleTest& visible = DefaultAccess) const override;
     ParamEntry* FindEntryNoInheritance(const RStringB& name, IParamVisibleTest& visible = DefaultAccess) const override;
