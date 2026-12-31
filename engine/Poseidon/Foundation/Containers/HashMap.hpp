@@ -5,6 +5,7 @@
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <ctype.h>
+#include <utility>
 
 #ifdef _CPPRTTI
 #include <typeinfo>
@@ -119,6 +120,12 @@ class MapStringToClass
     // Free any existing table and set the new size.
     void Init(int tableSize);
     void Clear();
+    void Swap(MapStringToClass& other)
+    {
+        std::swap(_hashTable, other._hashTable);
+        std::swap(_tableSize, other._tableSize);
+        std::swap(_count, other._count);
+    }
     // Rebuild with a new table size; existing entries are rehashed.
     void Rebuild(int tableSize);
 

@@ -239,16 +239,10 @@ class QFBank
 
     QFBank();
     ~QFBank();
-    // QFBank owns raw descriptors (_handle/_handleOverlapped) that Clear() closes.
-    // AutoArray<QFBank> relocates elements by move-construct + destruct-source
-    // (ModernTraits::MoveData); the implicit move falls back to copy (the declared
-    // destructor suppresses it), which would copy the descriptor and then let the
-    // source's destructor close it — invalidating the relocated bank. Provide an
-    // ownership-transferring move ctor; keep copy defaulted for the container's
-    // copy/insert paths.
     QFBank(const QFBank&) = default;
     QFBank& operator=(const QFBank&) = default;
     QFBank(QFBank&& other);
+    QFBank& operator=(QFBank&& other);
     const RString& GetPrefix() const { return _prefix; }
     RString GetOpenName() const { return _openName; }
     void ScanPatchFiles(RString prefix, RString subdir);
