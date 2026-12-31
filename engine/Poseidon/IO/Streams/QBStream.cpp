@@ -6,6 +6,7 @@
 #endif
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -991,14 +992,81 @@ int QFBank::GetFileOrder(const char* file)
     return info.startOffset;
 }
 
-static const char* MappedPayload(const IFileBuffer* access, const FileInfoO& info)
+const FileInfoO* QFBank::FindMappedFile(const char* name) const
 {
-    if (!access || info.startOffset < 0 || info.length < 0)
+    if (_error || !_fileAccess || _log)
         return nullptr;
-    const int size = access->GetSize();
+    const auto& info = FindFileInfo(name);
+    if (IsNull(info))
+        return nullptr;
+#if _ENABLE_PATCHING
+    if (info.loadFromFile)
+        return nullptr;
+#endif
+    return &info;
+}
+
+Ref<IFileBuffer> QFBank::ReadMapped(const char* name, BankFileBytes* witness, BankReadErrors errors) const
+{
+    const auto* info = FindMappedFile(name);
+    if (!info)
+        return nullptr;
+    const char* payload = MappedPayload(*info);
+    if (!payload)
+        return nullptr;
+
+    const bool compressed = info->compressedMagic == CompMagic;
+    constexpr int maxExpansion = 9;
+    if ((info->compressedMagic != 0 && !compressed) ||
+        (compressed && (info->uncompressedSize < 0 || static_cast<int64_t>(info->uncompressedSize) >
+                                                          maxExpansion * static_cast<int64_t>(info->length))))
+        return nullptr;
+
+    if (!compressed && !witness)
+        return new FileBufferSub(_fileAccess, info->startOffset, info->length);
+
+    if (witness)
+    {
+        witness->stored.assign(payload, info->length);
+        witness->method = info->compressedMagic;
+        witness->unpackedSize = info->uncompressedSize;
+        payload = witness->stored.data();
+    }
+
+    Ref<FileBufferMemory> data = new FileBufferMemory(compressed ? info->uncompressedSize : info->length);
+    if (compressed)
+    {
+        QIStream input(payload, info->length);
+        SSCompress decoder;
+        if (!decoder.Decode(data->GetWritableData(), info->uncompressedSize, input, errors == BankReadErrors::Report))
+            return nullptr;
+    }
+    else if (info->length)
+    {
+        memcpy(data->GetWritableData(), payload, info->length);
+    }
+    return data.GetRef();
+}
+
+bool QFBank::MatchesMapped(const char* name, const BankFileBytes& witness) const
+{
+    const auto* info = FindMappedFile(name);
+    if (!info || info->length < 0 || static_cast<size_t>(info->length) != witness.stored.size() ||
+        info->compressedMagic != witness.method || info->uncompressedSize != witness.unpackedSize)
+        return false;
+
+    const char* payload = MappedPayload(*info);
+    return payload && memcmp(payload, witness.stored.data(), info->length) == 0;
+}
+
+const char* QFBank::MappedPayload(const FileInfoO& info) const
+{
+    if (!_fileAccess || info.startOffset < 0 || info.length < 0)
+        return nullptr;
+    const int size = _fileAccess->GetSize();
     if (info.startOffset > size || info.length > size - info.startOffset)
         return nullptr;
-    return access->GetData() + info.startOffset;
+    return _fileAccess->GetData() + info.startOffset;
 }
 
 Ref<IFileBuffer> QFBank::Read(const char* name) const
@@ -1035,7 +1103,7 @@ Ref<IFileBuffer> QFBank::Read(const char* name) const
 
     if (info.compressedMagic == CompMagic) // some compression
     {
-        const char* payload = MappedPayload(_fileAccess.GetRef(), info);
+        const char* payload = MappedPayload(info);
         Temp<char> compressed;
         if (!payload)
         {

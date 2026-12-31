@@ -221,7 +221,28 @@ TEST_CASE("Moving a loaded PBO preserves the indexed entry and payload", "[qstre
     REQUIRE(input.IsFromBank(&mounted));
 }
 
-TEST_CASE("PBO reads return decoded bytes from a compressed entry", "[qstream][bank][compression]")
+static void WriteSingleEntryBank(const std::filesystem::path& path, const char* name, std::string_view stored,
+                                 uint32_t method, uint32_t uncompressedSize)
+{
+    std::ofstream out(path, std::ios::binary);
+    REQUIRE(out.is_open());
+    const auto writeInt = [&](uint32_t value)
+    {
+        for (int shift = 0; shift < 32; shift += 8)
+            out.put(static_cast<char>(value >> shift));
+    };
+    out.write(name, std::strlen(name) + 1);
+    for (const uint32_t field : {method, uncompressedSize, 0u, 0u, static_cast<uint32_t>(stored.size())})
+        writeInt(field);
+    out.put(0);
+    for (int i = 0; i < 5; ++i)
+        writeInt(0);
+    out.write(stored.data(), stored.size());
+    out.close();
+    REQUIRE(out.good());
+}
+
+TEST_CASE("Mapped PBO reads decode a compressed entry through a bank view", "[qstream][bank][compression]")
 {
     const std::string base = GetTempFilePath("mapped-compressed-bank");
     const std::string path = base + ".pbo";
@@ -232,34 +253,41 @@ TEST_CASE("PBO reads return decoded bytes from a compressed entry", "[qstream][b
     const int size = compressed.pcount();
     REQUIRE(size > 0);
     REQUIRE(size < static_cast<int>(data.size()));
+    WriteSingleEntryBank(path, "probe.cpp", std::string_view(compressed.str(), size), CompMagic, data.size());
+
+    struct UseBanks
     {
-        std::ofstream out(path, std::ios::binary);
-        const auto writeInt = [&](uint32_t value)
-        {
-            for (int shift = 0; shift < 32; shift += 8)
-                out.put(static_cast<char>(value >> shift));
-        };
-        out.write("probe.cpp", sizeof("probe.cpp"));
-        for (const uint32_t field : {static_cast<uint32_t>(CompMagic), static_cast<uint32_t>(data.size()), 0u, 0u,
-                                     static_cast<uint32_t>(size)})
-            writeInt(field);
-        out.put(0);
-        writeInt(static_cast<uint32_t>(CompMagic));
-        for (int i = 0; i < 4; ++i)
-            writeInt(0);
-        out.write(compressed.str(), size);
-        REQUIRE(out.good());
-    }
-
-    QFBank bank;
+        bool previous = GUseFileBanks;
+        UseBanks() { GUseFileBanks = true; }
+        ~UseBanks() { GUseFileBanks = previous; }
+    } useBanks;
+    BankList mounted;
+    BankList pending;
+    auto& bank = pending.Append();
     REQUIRE(bank.open(base.c_str()));
-    bank.Lock();
-    REQUIRE_FALSE(bank.error());
+    bank.SetPrefix("test-mapped-bank/");
+    CHECK_FALSE(bank.ReadMapped("probe.cpp"));
+    REQUIRE(bank.Load());
 
-    const auto decoded = bank.Read("probe.cpp");
-    REQUIRE(decoded);
-    REQUIRE(decoded->GetSize() == static_cast<int>(data.size()));
-    CHECK(std::string_view(decoded->GetData(), decoded->GetSize()) == data);
+    const BankReadView before(mounted, pending, 0);
+    const BankReadView after(mounted, pending, 1);
+    const char* filename = "intro/../addons/test-mapped-bank/probe.cpp";
+    CHECK_FALSE(QIFStreamB::FileExist(filename, nullptr, &before));
+    REQUIRE(QIFStreamB::FileExist(filename, nullptr, &after));
+    QIFStreamB stream;
+    stream.AutoOpen(filename, nullptr, &after);
+    REQUIRE(stream.rest() == static_cast<int>(data.size()));
+    CHECK(std::string_view(stream.act(), stream.rest()) == data);
+
+    BankFileBytes bytes;
+    const auto mapped = bank.ReadMapped("probe.cpp", &bytes);
+    REQUIRE(mapped);
+    CHECK(std::string_view(mapped->GetData(), mapped->GetSize()) == data);
+    CHECK(bank.MatchesMapped("probe.cpp", bytes));
+    REQUIRE_FALSE(bytes.stored.empty());
+    bytes.stored[0] ^= 1;
+    CHECK_FALSE(bank.MatchesMapped("probe.cpp", bytes));
+    CHECK_FALSE(bank.ReadMapped("absent.cpp"));
 }
 
 TEST_CASE("QIFStreamB - FileExist with context", "[qstream][bank][streamb]")
