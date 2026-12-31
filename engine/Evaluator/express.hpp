@@ -698,6 +698,7 @@ struct GameTypeType : public Poseidon::Foundation::EnumName
     GameFunctionsType _functions;
     GameOperatorsType _operators;
     GameNularsType _nulars;
+    bool _standardConfigArithmetic = false;
 
     enum
     {
@@ -867,6 +868,7 @@ struct GameTypeType : public Poseidon::Foundation::EnumName
     };
 
     GameValue Evaluate(const char* expression) const;
+    bool TryEvaluateConfigArithmetic(const char* expression, float& result) const;
     GameValue EvaluateMultiple(const char* expression, bool localOnly = false) const;
     bool EvaluateMultipleBool(const char* expression, bool localOnly = false) const;
     bool EvaluateBool(const char* expression) const;
