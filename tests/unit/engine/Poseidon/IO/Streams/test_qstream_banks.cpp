@@ -198,6 +198,29 @@ TEST_CASE("Bank read views preserve prefix priority across case and slash varian
     CHECK(view.Find("") == &mounted[4]);
 }
 
+TEST_CASE("Moving a loaded PBO preserves the indexed entry and payload", "[qstream][bank]")
+{
+    REQUIRE_FIXTURE("pbo/triisl.pbo");
+    std::string path = GetTestFixturePath("pbo/triisl.pbo");
+    path.resize(path.size() - std::strlen(".pbo"));
+    QFBank mounted;
+    const FileInfoO* entry;
+    {
+        QFBank pending;
+        REQUIRE(pending.open(path.c_str()));
+        REQUIRE(pending.Load());
+        entry = &pending.FindFileInfo("intro.abel/mission.sqm");
+        REQUIRE(pending.NotNull(*entry));
+        mounted = std::move(pending);
+        REQUIRE(&mounted.FindFileInfo("intro.abel/mission.sqm") == entry);
+    }
+
+    QIFStreamB input;
+    input.open(mounted, "intro.abel/mission.sqm");
+    REQUIRE(input.rest() > 0);
+    REQUIRE(input.IsFromBank(&mounted));
+}
+
 TEST_CASE("PBO reads return decoded bytes from a compressed entry", "[qstream][bank][compression]")
 {
     const std::string base = GetTempFilePath("mapped-compressed-bank");

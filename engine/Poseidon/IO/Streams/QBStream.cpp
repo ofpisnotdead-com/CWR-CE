@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <string>
+#include <utility>
 #include <vector>
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
@@ -202,6 +203,8 @@ std::string ResolveModOverride(const char* relPath)
 QFBank::QFBank()
 {
     EXCLUSIVE();
+    _openBeforeOpenCallback = nullptr;
+    _pos = _wantPos = 0;
     _handle = nullptr;
     _handleOverlapped = nullptr;
     _serialize = false;
@@ -1177,17 +1180,35 @@ QFBank::~QFBank()
     Clear();
 }
 
-// AutoArray<QFBank> (BankList) relocates on grow via ModernTraits::MoveData,
-// which move-constructs each element into the new storage and then destructs the
-// source.  All members except the raw descriptors are reference-counted or value
-// types that survive the copy + source destruction; the descriptors must be
-// detached from the source so its ~QFBank()->Clear() does not CloseHandle() the
-// fd the relocated bank still uses (otherwise a later compressed read — e.g.
-// stringtable.csv from O.pbo — seeks a closed fd: "Data file seek error … -1").
-QFBank::QFBank(QFBank&& other) : QFBank(static_cast<const QFBank&>(other))
+// Growing BankList move-constructs each bank and then destroys the source.
+// The move must detach the source handles so Clear() leaves them open for the destination.
+QFBank::QFBank(QFBank&& other) : QFBank()
 {
-    other._handle = nullptr;
-    other._handleOverlapped = nullptr;
+    *this = std::move(other);
+}
+
+QFBank& QFBank::operator=(QFBank&& other)
+{
+    if (this == &other)
+        return *this;
+
+    Clear();
+    _log = std::move(other._log);
+    _openName = std::move(other._openName);
+    _openBeforeOpenCallback = std::exchange(other._openBeforeOpenCallback, nullptr);
+    _openContext = std::move(other._openContext);
+    _locked = other._locked;
+    _lockable = other._lockable;
+    _prefix = std::move(other._prefix);
+    _files.Swap(other._files);
+    _properties.Move(other._properties);
+    _fileAccess = std::move(other._fileAccess);
+    _handle = std::exchange(other._handle, nullptr);
+    _handleOverlapped = std::exchange(other._handleOverlapped, nullptr);
+    _pos = other._pos;
+    _wantPos = other._wantPos;
+    _error = std::exchange(other._error, true);
+    return *this;
 }
 
 void QIFStreamB::open(const QFBank& bank, const char* name)
