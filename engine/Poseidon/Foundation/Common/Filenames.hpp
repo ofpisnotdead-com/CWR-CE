@@ -5,6 +5,12 @@
 
 namespace Poseidon::Foundation
 {
+inline constexpr char NormalizePathSeparator(char c)
+{
+    constexpr char alternate = PATH_SEP == '/' ? '\\' : '/';
+    return c == alternate ? PATH_SEP : c;
+}
+
 // Find the last path separator ('/' or '\\').
 inline const char* findLastSep(const char* path)
 {

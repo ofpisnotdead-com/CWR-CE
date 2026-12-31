@@ -170,7 +170,7 @@ static void LoadBanks(const char* path, const char* fullPath, bool emptyPrefix, 
         } while (find.Next());
         find.Close();
     }
-    RString bankPrefix = RString(path) + RString("\\");
+    RString bankPrefix = RString(path) + PATH_SEP_STR;
     const char* langSuffix = GetLanguagePboSuffix(GLanguage);
     for (int i = 0; i < bankNames.Size(); i++)
     {
@@ -213,7 +213,7 @@ static void LoadBanks(const char* path, const char* fullPath, bool emptyPrefix, 
                 prefix = buf;
             }
         }
-        RString prefixPath = prefix + RString("\\");
+        RString prefixPath = prefix + PATH_SEP_STR;
         if (QIFStreamB::AutoBank(prefixPath))
         {
             continue;
@@ -228,7 +228,7 @@ static void LoadBanks(const char* path, const char* fullPath, bool emptyPrefix, 
             addonCallback = ParseAddonConfigCallback;
         }
 
-        RString bankPath = RString(fullPath) + RString("\\");
+        RString bankPath = RString(fullPath) + PATH_SEP_STR;
         GFileBanks.Load(bankPath, bankPrefix, bName, emptyPrefix, CheckProductCallback, addonCallback, cpc);
     }
 }
@@ -243,7 +243,7 @@ static bool LoadBanksCallback(RStringB dir, void* context)
     }
     else
     {
-        dir = dir + RString("\\") + ctx->path;
+        dir = dir + PATH_SEP_STR + ctx->path;
     }
 
     LoadBanks(ctx->path, dir, ctx->emptyPrefix, ctx->parseConfig);
