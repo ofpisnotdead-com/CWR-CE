@@ -1,4 +1,5 @@
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/ParamFile/ParamWord.hpp>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Strings/Bstring.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
@@ -468,7 +469,8 @@ void ParamRawArray::Parse(QIStream& in, ParamFile* file)
         else
         {
             WordBuf word;
-            bool someWord = GetWord(word, sizeof(word), in, ",;}");
+            const auto simpleWord = ReadConfigWord<',', ';', '}'>(word, sizeof(word), in);
+            const bool someWord = simpleWord ? *simpleWord : GetWord(word, sizeof(word), in, ",;}");
             c = in.get();
             // c may be one of ,;} or \n or \r
             if (c == ',' || c == ';' || someWord)
