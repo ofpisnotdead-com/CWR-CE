@@ -1,5 +1,7 @@
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/IO/ParamFile/ParamWord.hpp>
+#include <optional>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Strings/Bstring.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
@@ -179,6 +181,7 @@ void ParamFileContext::TransferInt(SerializeBinStream& f, int& a)
 
 void ParamFile::Clear()
 {
+    ParamLookupScope::Invalidate(this);
 #if DIAG_OPEN
     if (_entries.Size() > 0)
     {
@@ -914,13 +917,19 @@ LSError ParamFile::Save(const char* name) const
 
 void ParamFile::Parse(QIStream& in)
 {
+    ParamLookupScope::Invalidate(this);
     _entries.Clear();
     // read all class definitions
     DeleteVariables();
     _vars = CreateVariables();
     InitEvaluator();
     // variable context defined - in this context all enum values are defined
-    ParamClass::Parse(in, this);
+    {
+        std::optional<ParamLookupScope> lookup;
+        if (in.rest() >= 64 * 1024)
+            lookup.emplace();
+        ParamClass::Parse(in, this);
+    }
     DoneEvaluator();
     SetFile(this);
     if (in.fail() || in.eof())
@@ -974,6 +983,7 @@ void ParamFile::SerializeBin(SerializeBinStream& f)
 
 bool ParamFile::ParseBin(const char* name)
 {
+    ParamLookupScope::Invalidate(this);
     _entries.Clear();
 
     SetName(name);
@@ -1010,6 +1020,7 @@ bool ParamFile::ParseBin(const char* name)
 
 bool ParamFile::ParseBin(QFBank& bank, const char* name)
 {
+    ParamLookupScope::Invalidate(this);
     _entries.Clear();
 
     SetName(name);

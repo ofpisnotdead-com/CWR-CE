@@ -9,6 +9,7 @@
 #include <catch2/catch_approx.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
 #include <Poseidon/IO/ParamFile/InitLibraryElement.hpp>
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include <Poseidon/IO/Streams/QStream.hpp>
 #include <Poseidon/IO/Streams/SerializeBin.hpp>
@@ -59,6 +60,26 @@ static void RequireMissionConfigEnumTable(const char* filename)
 {
     const std::vector<unsigned char> data = ReadBinaryFile(filename);
     REQUIRE(ContainsBytes(data, {'m', 'a', 'n', 'p', 'o', 's', 'd', 'e', 'a', 'd', 0}));
+}
+
+TEST_CASE("Reloading a binary config clears the scoped class index", "[paramfile][binary]")
+{
+    const char* filename = GetTempFilePath("scoped-reload.bin");
+    ParamFile replacement;
+    ParamFile config;
+    for (int i = 0; i < 40; ++i)
+    {
+        config.Add(("Before" + std::to_string(i)).c_str(), i);
+        replacement.Add(("After" + std::to_string(i)).c_str(), i);
+    }
+    REQUIRE(replacement.SaveBin(filename));
+
+    const Poseidon::ParamLookupScope lookup;
+    REQUIRE(config.FindEntry("before10") == &config.GetEntry(10));
+    REQUIRE(config.ParseBin(filename));
+    REQUIRE(config.GetEntryCount() == 40);
+    CHECK(config.FindEntry("Before10") == nullptr);
+    CHECK(config.FindEntry("AFTER10") == &config.GetEntry(10));
 }
 
 TEST_CASE("ParamFile - SaveBin basic", "[paramfile][binary][save]")

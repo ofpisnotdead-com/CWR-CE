@@ -215,6 +215,7 @@ class IParamArrayValue : public RefCount
 
 class ParamClass : public ParamEntry
 {
+    friend class ParamLookupScope;
     friend class ParamEntry;
     friend class ParamFile;
 
