@@ -1,47 +1,41 @@
 #include <Poseidon/IO/PreprocC/Preproc.h>
 #include <stdio.h>
+#include <algorithm>
+#include <string_view>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 
 #define LexItem PreprocLexItem
 
 namespace Poseidon
 {
-struct LexDef
+static LexItem IdentifierToken(std::string_view word)
 {
-    LexItem item;
-    char text[256];
-};
-
-static LexDef lexdefs[] = {{lxInclude, "include"},
-                           {lxDefine, "define"},
-                           {lxIfDef, "ifdef"},
-                           {lxIfNDef, "ifndef"},
-                           {lxElse, "else"},
-                           {lxEndIf, "endif"},
-                           {lxLeft, "("},
-                           {lxRight, ")"},
-                           {lxComma, ","},
-                           {lxHash, "#"},
-                           {lxNewLine, "\n"},
-                           {lxBeginLineComment, "//"},
-                           {lxBeginBlockComment, "/*"},
-                           {lxLineBreak, "\\\n"},
-                           {lxUhozy, "\""},
-                           {lxLevaZlomena, "<"},
-                           {lxPravaZlomena, ">"},
-                           {lx2Hash, "##"},
-                           {lxUndef, "undef"}};
-
-static LexItem FindLex(const char* name)
-{
-    for (unsigned int i = 0; i < sizeof(lexdefs) / sizeof(LexDef); i++)
+    switch (word[0])
     {
-        if (strcmp(name, lexdefs[i].text) == 0)
-        {
-            return lexdefs[i].item;
-        }
+        case 'd':
+            if (word == "define")
+                return lxDefine;
+            break;
+        case 'e':
+            if (word == "else")
+                return lxElse;
+            if (word == "endif")
+                return lxEndIf;
+            break;
+        case 'i':
+            if (word == "include")
+                return lxInclude;
+            if (word == "ifdef")
+                return lxIfDef;
+            if (word == "ifndef")
+                return lxIfNDef;
+            break;
+        case 'u':
+            if (word == "undef")
+                return lxUndef;
+            break;
     }
-    return lxUnknown;
+    return lxText;
 }
 
 static char validIdChar(char chr, bool firstchar)
@@ -54,26 +48,6 @@ static char validIdChar(char chr, bool firstchar)
     {
         return validIdChar(chr, true) || (chr >= '0' && chr <= '9');
     }
-}
-
-static char* scanName(QIStream& in, char* buffer, int size)
-{
-    int i = in.get();
-    int p = 0;
-    bool first = true;
-    size--;
-    while (p < size && validIdChar((char)i, first))
-    {
-        buffer[p++] = (char)i;
-        first = false;
-        i = in.get();
-    }
-    if (i != EOF)
-    {
-        in.unget();
-    }
-    buffer[p++] = 0;
-    return buffer;
 }
 
 static char* scanString(QIStream& in, char* buffer, int size, const char* terminators)
@@ -109,68 +83,116 @@ static void SkipWhites(QIStream& in)
 
 static LexItem GetNext(QIStream& in, char* buffer, int size)
 {
-    int i = in.get();
-    while (i == 0x0d)
-    {
-        i = in.get();
-    }
-    if (i == EOF)
-    {
+    int c = in.get();
+    while (c == '\r')
+        c = in.get();
+    if (c == EOF)
         return lxEof;
-    }
-    if (validIdChar((char)i, true))
+    if (validIdChar(static_cast<char>(c), true))
     {
-        in.unget();
-        scanName(in, buffer, size);
-        LexItem it = FindLex(buffer);
-        if (it == lxUnknown)
+        const char* start = in.act() - 1;
+        int length = 1;
+        const int limit = std::min(size - 1, in.rest() + 1);
+        while (length < limit && validIdChar(start[length], false))
+            ++length;
+        memcpy(buffer, start, length);
+        buffer[length] = '\0';
+        if (length > 1)
         {
-            return lxText;
-        }
-        else
-        {
-            return it;
-        }
-    }
-    buffer[0] = i;
-    buffer[1] = 0;
-    if (i == '\\' || i == '/')
-    {
-        i = in.get();
-        while (i == 0x0d)
-        {
-            i = in.get();
-        }
-        if (!validIdChar((char)i, true))
-        {
-            buffer[1] = i;
-            buffer[2] = 0;
-            if (FindLex(buffer) == lxUnknown)
+            if (in.fail())
             {
-                in.unget();
-                buffer[1] = 0;
+                for (int i = 1; i < length; ++i)
+                    in.get();
             }
+            else
+                in.seekg(length - 1, QIOS::cur);
         }
-        else
-        {
-            in.unget();
-        }
+        if (!in.rest())
+            in.get();
+        return IdentifierToken(std::string_view(buffer, length));
     }
-    else if (i == '#')
+
+    buffer[0] = static_cast<char>(c);
+    buffer[1] = '\0';
+    switch (c)
     {
-        i = in.get();
-        if (i != '#')
-        {
+        case '(':
+            return lxLeft;
+        case ')':
+            return lxRight;
+        case ',':
+            return lxComma;
+        case '\n':
+            return lxNewLine;
+        case '"':
+            return lxUhozy;
+        case '<':
+            return lxLevaZlomena;
+        case '>':
+            return lxPravaZlomena;
+        case '#':
+            if (in.get() == '#')
+            {
+                buffer[1] = '#';
+                buffer[2] = '\0';
+                return lx2Hash;
+            }
             in.unget();
-        }
-        else
+            return lxHash;
+        case '/':
+        case '\\':
         {
-            buffer[1] = i;
-            buffer[2] = 0;
+            int next = in.get();
+            while (next == '\r')
+                next = in.get();
+            if ((c == '/' && (next == '/' || next == '*')) || (c == '\\' && next == '\n'))
+            {
+                buffer[1] = static_cast<char>(next);
+                buffer[2] = '\0';
+                if (c == '\\')
+                    return lxLineBreak;
+                return next == '/' ? lxBeginLineComment : lxBeginBlockComment;
+            }
+            in.unget();
+            return lxUnknown;
         }
     }
-    LexItem it = FindLex(buffer);
-    return it;
+    return lxUnknown;
+}
+
+static void CopyPlainRun(QIStream& in, QOStream& out, bool quoted)
+{
+    if (in.rest() == 0 || in.fail())
+        return;
+    const char* start = in.act();
+    int count = 0;
+    const int available = in.rest();
+    if (quoted)
+    {
+        while (count < available)
+        {
+            const char c = start[count];
+            if (c == '\0' || c == '\r' || c == '\n' || c == '"' || c == '\\' || c == '/')
+                break;
+            ++count;
+        }
+    }
+    else
+    {
+        while (count < available)
+        {
+            const char c = start[count];
+            if (c == '\0' || c == '\r' || c == '\n' || c == '"' || c == '\\' || c == '/' || c == '#' ||
+                validIdChar(c, true))
+                break;
+            ++count;
+        }
+    }
+    if (count > 0)
+    {
+        out.write(start, count);
+        in.seekg(count, QIOS::cur);
+    }
 }
 
 Preproc::Preproc() : filename("")
@@ -281,6 +303,7 @@ bool Preproc::GlobalScan(QIStream& in, QOStream* out)
             if (out)
             {
                 (*out) << text;
+                CopyPlainRun(in, *out, true);
             }
             ReadNext(in);
         }
@@ -377,6 +400,7 @@ bool Preproc::GlobalScan(QIStream& in, QOStream* out)
                 if (out)
                 {
                     (*out) << text;
+                    CopyPlainRun(in, *out, false);
                 }
                 ReadNext(in);
             }
@@ -387,7 +411,7 @@ bool Preproc::GlobalScan(QIStream& in, QOStream* out)
 void Preproc::ReadNext(QIStream& in)
 {
     item = GetNext(in, text, sizeof(text));
-    if (strchr(text, '\n') != nullptr)
+    if (item == lxNewLine || item == lxLineBreak || (item == lxEof && strchr(text, '\n') != nullptr))
     {
         curline++;
         AtBeginLine(*out);
@@ -647,6 +671,7 @@ bool Preproc::TryExpandMacro(QIStream& in, QOStream& out)
         if (uvozovky)
         {
             out << text;
+            CopyPlainRun(local, out, true);
             ReadNext(local);
         }
         else if (item == lxText)
@@ -670,6 +695,8 @@ bool Preproc::TryExpandMacro(QIStream& in, QOStream& out)
                 out << text;
             }
             last = item;
+            if (item != lxHash)
+                CopyPlainRun(local, out, false);
             ReadNext(local);
         }
     }

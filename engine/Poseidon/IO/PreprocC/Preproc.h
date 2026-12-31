@@ -187,8 +187,8 @@ public:
 	PreprocessError error;
 	int maxrecurse;
   public:
-  	Preproc();
-	bool Process(QOStream *out,const char *name);
+    Preproc();
+    bool Process(QOStream* out, const char* name);
 
   protected:
 	virtual void AtBeginLine(QOStream &out) {}

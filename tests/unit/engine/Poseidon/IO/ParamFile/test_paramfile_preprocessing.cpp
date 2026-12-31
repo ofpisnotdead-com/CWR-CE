@@ -986,6 +986,33 @@ TEST_CASE("ParamFile - #ifdef around classes", "[paramfile][preproc][ifdef]")
 //
 // This completes Phase 3 of the ParamFile testing plan.
 
+TEST_CASE("Config scanner preserves text around comments and macros", "[paramfile][preproc]")
+{
+    class InputPreprocessor : public Poseidon::Preproc
+    {
+        QIStream _input;
+
+      public:
+        explicit InputPreprocessor(std::string_view input) : _input(input.data(), static_cast<int>(input.size())) {}
+
+      private:
+        QIStream* OnEnterInclude(const char*) override { return &_input; }
+        void OnExitInclude(QIStream*) override {}
+    };
+
+    InputPreprocessor preprocess("#define COUNT 42\r\n"
+                                 "amount = COUNT; // comment\r\n"
+                                 "name = \"a 123 COUNT / path\";\r\n"
+                                 "tail = COUNT;");
+    QOStream output;
+    REQUIRE(preprocess.Process(&output, "config.cpp"));
+    const std::string_view expanded(output.str(), output.pcount());
+    CHECK(expanded.find("amount = 42;") != std::string_view::npos);
+    CHECK(expanded.find("name = \"a 123 COUNT / path\";") != std::string_view::npos);
+    CHECK(expanded.find("comment") == std::string_view::npos);
+    CHECK(expanded.find("tail = 42;") != std::string_view::npos);
+}
+
 TEST_CASE("Macro expansion retains outer arguments across nested calls", "[paramfile][preproc]")
 {
     class MacroInput : public Poseidon::Preproc
