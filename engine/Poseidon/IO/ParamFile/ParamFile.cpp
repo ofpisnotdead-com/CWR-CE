@@ -28,7 +28,6 @@
 
 namespace Poseidon
 {
-using Poseidon::Foundation::FastCAlloc;
 
 typedef char WordBuf[2048];
 
@@ -483,8 +482,6 @@ int ParamEntry::GetSize() const
     return 0;
 }
 
-DEFINE_FAST_ALLOCATOR(ParamClass)
-
 ParamClass::ParamClass() : ParamEntry(nullptr)
 {
     _access = PADefault;
@@ -530,8 +527,6 @@ class ParamValueSpec : public ParamEntry, public ParamRawValueSpec
 
     void SerializeBin(SerializeBinStream& f) override;
     void CalculateCheckValue(PASumCalculator& sum) const override;
-
-    USE_FAST_ALLOCATOR
 };
 
 template <class ParamRawValueSpec>
@@ -578,7 +573,6 @@ class ParamArrayValueSpec : public IParamArrayValue, public ParamRawValueSpec
     }
 
     void CalculateCheckValue(PASumCalculator& sum) const override { ParamRawValueSpec::CalculateCheckValue(sum); }
-    USE_FAST_ALLOCATOR
 };
 
 typedef ParamValueSpec<ParamRawValue> ParamValue;
@@ -589,53 +583,6 @@ typedef ParamArrayValueSpec<ParamRawValue> ParamArrayValue;
 typedef ParamArrayValueSpec<ParamRawValueFloat> ParamArrayValueFloat;
 typedef ParamArrayValueSpec<ParamRawValueInt> ParamArrayValueInt;
 
-// Explicit template instantiation - this creates the allocator static members
-// Define allocators for template specializations BEFORE instantiation
-// Must use DEFINE_FAST_ALLOCATOR_ID syntax expanded for template types
-template <>
-FastCAlloc& ParamValueSpec<ParamRawValue>::_allocatorF_instance()
-{
-    [[clang::no_destroy]] static FastCAlloc allocator(sizeof(ParamValueSpec<ParamRawValue>),
-                                                      "ParamValueSpec<ParamRawValue>");
-    return allocator;
-}
-template <>
-FastCAlloc& ParamValueSpec<ParamRawValueFloat>::_allocatorF_instance()
-{
-    [[clang::no_destroy]] static FastCAlloc allocator(sizeof(ParamValueSpec<ParamRawValueFloat>),
-                                                      "ParamValueSpec<ParamRawValueFloat>");
-    return allocator;
-}
-template <>
-FastCAlloc& ParamValueSpec<ParamRawValueInt>::_allocatorF_instance()
-{
-    [[clang::no_destroy]] static FastCAlloc allocator(sizeof(ParamValueSpec<ParamRawValueInt>),
-                                                      "ParamValueSpec<ParamRawValueInt>");
-    return allocator;
-}
-template <>
-FastCAlloc& ParamArrayValueSpec<ParamRawValue>::_allocatorF_instance()
-{
-    [[clang::no_destroy]] static FastCAlloc allocator(sizeof(ParamArrayValueSpec<ParamRawValue>),
-                                                      "ParamArrayValueSpec<ParamRawValue>");
-    return allocator;
-}
-template <>
-FastCAlloc& ParamArrayValueSpec<ParamRawValueFloat>::_allocatorF_instance()
-{
-    [[clang::no_destroy]] static FastCAlloc allocator(sizeof(ParamArrayValueSpec<ParamRawValueFloat>),
-                                                      "ParamArrayValueSpec<ParamRawValueFloat>");
-    return allocator;
-}
-template <>
-FastCAlloc& ParamArrayValueSpec<ParamRawValueInt>::_allocatorF_instance()
-{
-    [[clang::no_destroy]] static FastCAlloc allocator(sizeof(ParamArrayValueSpec<ParamRawValueInt>),
-                                                      "ParamArrayValueSpec<ParamRawValueInt>");
-    return allocator;
-}
-
-// Now explicitly instantiate the templates
 template class ParamValueSpec<ParamRawValue>;
 template class ParamValueSpec<ParamRawValueFloat>;
 template class ParamValueSpec<ParamRawValueInt>;
@@ -977,8 +924,6 @@ class ParamArrayValueArray : public IParamArrayValue, public ParamRawArray
     IParamArrayValue* AddArrayValue() override { return ParamRawArray::AddArrayValue(); }
 
     void CalculateCheckValue(PASumCalculator& sum) const override;
-
-    USE_FAST_ALLOCATOR
 };
 
 class ParamArray : public ParamEntry, public ParamRawArray
@@ -1059,8 +1004,6 @@ class ParamArray : public ParamEntry, public ParamRawArray
 
     void SerializeBin(SerializeBinStream& f) override;
     void CalculateCheckValue(PASumCalculator& sum) const override;
-
-    USE_FAST_ALLOCATOR
 };
 
 void ParamArray::Compact()
@@ -1098,8 +1041,6 @@ static IParamArrayValue* CreateParamArrayValue(SerializeBinStream& f)
     }
 }
 
-DEFINE_FAST_ALLOCATOR(ParamArrayValueArray)
-
 void ParamArrayValueArray::Save(QOStream& f, int indent) const
 {
     ParamRawArray::Save(f, indent);
@@ -1119,8 +1060,6 @@ void ParamArrayValueArray::CalculateCheckValue(PASumCalculator& sum) const
 {
     ParamRawArray::CalculateCheckValue(sum);
 }
-
-DEFINE_FAST_ALLOCATOR(ParamArray)
 
 ParamArray::ParamArray(const RStringB& name) : ParamEntry(name)
 {
@@ -2582,8 +2521,6 @@ const ParamClass* ParamClass::SelectClassForChecking(int index) const
 }
 
 void ParamClass::Diagnostics(int indent) {}
-
-DEFINE_FAST_ALLOCATOR(ParamFile)
 
 // Meyer's singleton accessors for default function implementations - no global constructors!
 #pragma clang diagnostic push

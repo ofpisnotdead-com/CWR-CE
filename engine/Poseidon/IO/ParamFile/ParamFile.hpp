@@ -308,7 +308,6 @@ class ParamClass : public ParamEntry
 
     void Diagnostics(int indent);
 
-    USE_FAST_ALLOCATOR
 };
 
 // Expression-evaluator callbacks. The *Internal variants skip the game-state
@@ -463,7 +462,6 @@ class ParamFile : public ParamClass
         DefaultCRCFunctions()->Add(sum, buffer, size);
     }
 
-    USE_FAST_ALLOCATOR
 };
 
 } // namespace Poseidon

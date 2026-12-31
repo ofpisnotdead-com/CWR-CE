@@ -1,12 +1,6 @@
 // Internal helpers shared between ParamFile.cpp and ParamFileParse.cpp.
 // Include only inside namespace Poseidon after the file-level includes.
 // Never include from a header.
-// DEFINE_FAST_ALLOCATOR calls and explicit template instantiations live
-// exclusively in ParamFile.cpp; this file only holds definitions that are
-// safe to compile in multiple translation units.
-
-using Poseidon::Foundation::FastCAlloc;
-
 typedef char WordBuf[2048];
 
 static bool GetWord(char* buf, int bufSize, QIStream& in, const char* termin, bool* quot = nullptr)
@@ -389,7 +383,6 @@ class ParamValueSpec : public ParamEntry, public ParamRawValueSpec
     void SerializeBin(SerializeBinStream& f) override;
     void CalculateCheckValue(PASumCalculator& sum) const override;
 
-    USE_FAST_ALLOCATOR
 };
 
 template <class ParamRawValueSpec>
@@ -435,7 +428,6 @@ class ParamArrayValueSpec : public IParamArrayValue, public ParamRawValueSpec
     }
 
     void CalculateCheckValue(PASumCalculator& sum) const override { ParamRawValueSpec::CalculateCheckValue(sum); }
-    USE_FAST_ALLOCATOR
 };
 
 typedef ParamValueSpec<ParamRawValue> ParamValue;
@@ -568,7 +560,6 @@ class ParamArrayValueArray : public IParamArrayValue, public ParamRawArray
 
     void CalculateCheckValue(PASumCalculator& sum) const override;
 
-    USE_FAST_ALLOCATOR
 };
 
 class ParamArray : public ParamEntry, public ParamRawArray
@@ -672,7 +663,6 @@ class ParamArray : public ParamEntry, public ParamRawArray
     void SerializeBin(SerializeBinStream& f) override;
     void CalculateCheckValue(PASumCalculator& sum) const override;
 
-    USE_FAST_ALLOCATOR
 };
 static IParamArrayValue* CreateParamArrayValue(SerializeBinStream& f)
 {
