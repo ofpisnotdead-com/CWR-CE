@@ -3,7 +3,8 @@
 
 namespace Poseidon
 {
-const int WorldSerializeVersion = 13;
+const int WorldSerializeVersionLegacyTime = 13;
+const int WorldSerializeVersion = 14;
 
 // load / save mission
 const int MissionsVersion = 11;

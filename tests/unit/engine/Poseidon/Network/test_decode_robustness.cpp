@@ -97,11 +97,11 @@ struct ProbeRaw : public NetworkMessageRaw
 
 TEST_CASE("decoder rejects a negative wire message type", "[network][decode]")
 {
-    // type decodes to -1 (0xFFFFFFFF varint), followed by a 4-byte time header.
+    // type decodes to -1 (0xFFFFFFFF varint), followed by the time header.
     // GetFormat must return nullptr rather than index the format table with it.
     std::vector<uint8_t> msg;
-    PutVarint(msg, 0xFFFFFFFFu); // (int)type == -1
-    PutBytes(msg, 4);            // time
+    PutVarint(msg, 0xFFFFFFFFu);    // (int)type == -1
+    PutBytes(msg, sizeof(int64_t)); // time
     Harness().Decode(msg);
     SUCCEED("negative wire type handled without an out-of-range table index");
 }
@@ -111,8 +111,8 @@ TEST_CASE("decoder accepts a well-formed empty aggregate", "[network][decode]")
     // NMTMessages with a sub-message count of zero — the valid path through GetCount.
     std::vector<uint8_t> msg;
     PutVarint(msg, static_cast<uint32_t>(NMTMessages));
-    PutBytes(msg, 4);  // time
-    PutVarint(msg, 0); // sub-message count = 0
+    PutBytes(msg, sizeof(int64_t)); // time
+    PutVarint(msg, 0);              // sub-message count = 0
     Harness().Decode(msg);
     SUCCEED("empty aggregate decoded");
 }
@@ -192,4 +192,30 @@ TEST_CASE("IdStringTable::GetString bounds the id before indexing", "[network][d
     REQUIRE(table.GetString(-1).GetLength() == 0);
     REQUIRE(table.GetString(3).GetLength() == 0);
     REQUIRE(table.GetString(0x7FFFFFFF).GetLength() == 0);
+}
+
+TEST_CASE("Network mission timestamps use a fixed 64-bit field", "[network][decode][time]")
+{
+    using Poseidon::Foundation::Time;
+
+    for (const int64_t ms : {int64_t{42500}, int64_t{INT_MAX}, int64_t{INT_MAX} + 1234, -Time::Limit, Time::Limit})
+    {
+        CAPTURE(ms);
+        NetworkMessageRaw writer;
+        writer.Put(Time(ms), NCTNone);
+        REQUIRE(writer.GetPos() == sizeof(int64_t));
+        writer.Put(72, NCTNone);
+
+        NetworkMessageRaw reader(writer.SetData(), writer.GetPos());
+        Time decoded;
+        REQUIRE(reader.Get(decoded, NCTNone));
+        REQUIRE(decoded.toInt() == ms);
+        int following = 0;
+        REQUIRE(reader.Get(following, NCTNone));
+        REQUIRE(following == 72);
+        REQUIRE(reader.GetRemaining() == 0);
+
+        NetworkMessageRaw truncated(writer.SetData(), sizeof(int64_t) - 1);
+        REQUIRE_FALSE(truncated.Get(decoded, NCTNone));
+    }
 }

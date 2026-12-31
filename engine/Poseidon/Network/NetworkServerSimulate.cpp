@@ -395,10 +395,9 @@ void NetworkServer::SimulateDS()
                 int players = _players.Size();
                 int roles = _playerRoles.Size();
 
-                // Game time in seconds since mission start
-                float gameTime = Glob.time - Time(0);
-                int gtMin = (int)(gameTime / 60.0f);
-                int gtSec = (int)gameTime % 60;
+                const int64_t gameSeconds = Glob.time.toInt() / 1000;
+                const auto gtMin = gameSeconds / 60;
+                const auto gtSec = gameSeconds % 60;
 
                 LOG_INFO(Mission,
                          "[stats] frame={} time={}m{}s vehicles={} buildings={} animals={} shots={} "

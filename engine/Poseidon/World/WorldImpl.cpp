@@ -1506,9 +1506,25 @@ void OpenEditor();
 LSError SerializeWorldSimulationTime(ParamArchive& ar)
 {
     using namespace Poseidon;
-    int simulationTimeMs = Glob.time.toInt();
-    PARAM_CHECK(ar.Serialize("SimulationTimeMs", simulationTimeMs, 13, 0))
-    Glob.time = Foundation::Time(simulationTimeMs);
+    if (ar.IsLoading() && ar.GetPass() != ParamArchive::PassFirst)
+        return LSOK;
+
+    const int64_t ms = Glob.time.toInt();
+    int simulationTimeMs = ar.IsSaving() ? static_cast<int>(ms) : 0;
+    PARAM_CHECK(ar.Serialize("SimulationTimeMs", simulationTimeMs, WorldSerializeVersionLegacyTime, 0))
+
+    if (ar.IsLoading())
+        Glob.time = Foundation::Time(simulationTimeMs);
+
+    if (ar.GetArVersion() > WorldSerializeVersionLegacyTime)
+    {
+        constexpr int64_t epoch = int64_t{1} << 32;
+        const int64_t low = static_cast<uint32_t>(simulationTimeMs);
+        int high = ar.IsSaving() ? static_cast<int>((ms - low) / epoch) : 0;
+        PARAM_CHECK(ar.Serialize("SimulationTimeMsHigh", high, WorldSerializeVersionLegacyTime + 1, 0))
+        if (ar.IsLoading())
+            Glob.time = Foundation::Time(high * epoch + low);
+    }
     return LSOK;
 }
 namespace Poseidon

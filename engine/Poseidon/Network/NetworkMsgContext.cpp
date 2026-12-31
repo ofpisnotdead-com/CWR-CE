@@ -827,8 +827,11 @@ void NetworkMessageRaw::Put(Time value, NetworkCompressionType compression)
     {
         case NCTNone:
         case NCTDefault:
-            Put(value.toInt(), NCTNone);
+        {
+            const int64_t ms = value.toInt();
+            Write(&ms, sizeof(ms));
             break;
+        }
         default:
             LOG_ERROR(Network, "Unsupported compression method {}", (int)compression);
             break;
@@ -1143,12 +1146,10 @@ bool NetworkMessageRaw::Get(Time& value, NetworkCompressionType compression)
         case NCTNone:
         case NCTDefault:
         {
-            int intVal;
-            if (!Get(intVal, NCTNone))
-            {
+            int64_t ms;
+            if (!Read(&ms, sizeof(ms)) || ms < -Time::Limit || ms > Time::Limit)
                 return false;
-            }
-            value = Time(intVal);
+            value = Time(ms);
             return true;
         }
         default:
