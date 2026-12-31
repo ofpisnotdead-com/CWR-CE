@@ -406,6 +406,13 @@ RStringType RStringBankT<RStringType>::Add(const char* t)
         return str;
     }
     RStringType newstr(t);
+    constexpr int entriesPerBucket = 2;
+    constexpr int maxBuckets = 65535;
+    const int buckets = bank.NTables();
+    if (buckets > 0 && buckets < maxBuckets && bank.NItems() >= buckets * entriesPerBucket)
+    {
+        bank.Rebuild(buckets * 2 + 1);
+    }
     bank.Add(newstr);
     return newstr;
 }
