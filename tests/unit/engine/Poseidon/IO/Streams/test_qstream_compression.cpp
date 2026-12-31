@@ -3,6 +3,8 @@
 #include <Poseidon/IO/Streams/QStream.hpp>
 #include <Poseidon/IO/Streams/SerializeBin.hpp>
 #include "../Support/test_fixtures.hpp"
+#include <spdlog/sinks/callback_sink.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -88,6 +90,65 @@ TEST_CASE("SSCompress - Decode compressed data", "[qstream][compression]")
         REQUIRE(result == true);
         REQUIRE(memcmp(original, decompressed, originalSize) == 0);
     }
+}
+
+TEST_CASE("SSCompress - Decode failure reports only when requested", "[qstream][compression][logging]")
+{
+    unsigned char encoded[] = {1, 'X', 'X', 0, 0, 0};
+    char decoded = 0;
+    SSCompress decoder;
+    QIStream valid(encoded, sizeof(encoded));
+    REQUIRE(decoder.Decode(&decoded, 1, valid));
+    REQUIRE(decoded == 'X');
+
+    int size = sizeof(encoded);
+    std::string_view diagnostic = "LZW: stream read failed";
+    SECTION("empty input")
+    {
+        size = 0;
+    }
+    SECTION("missing literal")
+    {
+        size = 1;
+    }
+    SECTION("incomplete checksum")
+    {
+        --size;
+        diagnostic = "LZW: end of stream";
+    }
+    SECTION("incorrect checksum")
+    {
+        encoded[2] ^= 1;
+        diagnostic = "Checksum";
+    }
+
+    std::vector<std::string> messages;
+    auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>(
+        [&](const spdlog::details::log_msg& message)
+        { messages.emplace_back(message.payload.data(), message.payload.size()); });
+    auto* logger = LogDetail::Get(Foundation::LogCategory::Core);
+    const auto previousLevel = logger->level();
+    const bool previousSoftAssert = gSoftAssert;
+    logger->sinks().push_back(sink);
+    logger->set_level(spdlog::level::trace);
+    gSoftAssert = true;
+
+    QIStream quiet(encoded, size);
+    const bool quietResult = decoder.Decode(&decoded, 1, quiet, false);
+    const size_t quietMessages = messages.size();
+    QIStream reporting(encoded, size);
+    const bool reportingResult = decoder.Decode(&decoded, 1, reporting);
+
+    gSoftAssert = previousSoftAssert;
+    logger->set_level(previousLevel);
+    auto& sinks = logger->sinks();
+    sinks.erase(std::remove(sinks.begin(), sinks.end(), sink), sinks.end());
+
+    CHECK_FALSE(quietResult);
+    CHECK(quietMessages == 0);
+    CHECK_FALSE(reportingResult);
+    REQUIRE(messages.size() == quietMessages + 1);
+    CHECK(messages.back().ends_with(diagnostic));
 }
 
 TEST_CASE("SSCompress - Decode clips a final overlapping match", "[qstream][compression]")

@@ -9,7 +9,7 @@
 
 namespace Poseidon
 {
-bool SSCompress::Decode(char* dst, long lensb, QIStream& in)
+bool SSCompress::Decode(char* dst, long lensb, QIStream& in, bool reportErrors)
 {
     if (lensb <= 0)
     {
@@ -21,7 +21,8 @@ bool SSCompress::Decode(char* dst, long lensb, QIStream& in)
     if (in.fail() || in.rest() <= 0)
     {
         in.get();
-        Fail("LZW: stream read failed");
+        if (reportErrors)
+            Fail("LZW: stream read failed");
         return false;
     }
 
@@ -124,7 +125,8 @@ bool SSCompress::Decode(char* dst, long lensb, QIStream& in)
     if (dst != end)
     {
         in.get();
-        Fail("LZW: stream read failed");
+        if (reportErrors)
+            Fail("LZW: stream read failed");
         return false;
     }
 
@@ -132,7 +134,8 @@ bool SSCompress::Decode(char* dst, long lensb, QIStream& in)
     in.read(&expectedChecksum, sizeof(expectedChecksum));
     if (in.fail() || in.eof())
     {
-        Fail("LZW: end of stream");
+        if (reportErrors)
+            Fail("LZW: end of stream");
         return false;
     }
     std::uint32_t checksum = 0;
@@ -140,7 +143,8 @@ bool SSCompress::Decode(char* dst, long lensb, QIStream& in)
         checksum += static_cast<unsigned char>(*p);
     if (expectedChecksum != checksum)
     {
-        Fail("Checksum");
+        if (reportErrors)
+            Fail("Checksum");
         return false;
     }
     return true;

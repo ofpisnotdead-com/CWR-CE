@@ -394,7 +394,7 @@ class SSCompress
     void DeleteNode(int p);
 
   public:
-    bool Decode(char* dst, long lensb, QIStream& in);
+    bool Decode(char* dst, long lensb, QIStream& in, bool reportErrors = true);
     void Encode(QOStream& out, const char* dst, long lensb);
 };
 
