@@ -194,47 +194,22 @@ void Preproc::MacroParam::SetValue(const char* val)
     value = strDup(val);
 }
 
-void Preproc::DefineSymb::AddParam(const char* name, int poradi)
+void Preproc::DefineSymb::AddParam(const char* name)
 {
-    char val[32];
-#ifdef _WIN32
-    itoa(poradi, val, 10);
-#else
-    snprintf(val, sizeof(val), "%d", poradi);
-#endif
-    MacroParam parm(name), por(val);
-    por.SetValue(name);
-    params.Add(parm);
-    params.Add(por);
+    params.Add(RString(name));
 }
 
-bool Preproc::DefineSymb::SetParam(int poradi, const char* text, MacroParams& parlist)
+bool Preproc::DefineSymb::SetParam(int position, const char* text, MacroParams& parlist)
 {
-    char val[32];
-#ifdef _WIN32
-    itoa(poradi, val, 10);
-#else
-    snprintf(val, sizeof(val), "%d", poradi);
-#endif
-    MacroParam& parname = params[val];
-    if (params.IsNull(parname))
+    if (position >= params.Size())
     {
         return false;
     }
-    MacroParam newpar(parname.GetValue());
-    newpar.SetValue(text);
-    parlist.Add(newpar);
-    return true;
-}
 
-const char* Preproc::DefineSymb::GetParam(const char* name)
-{
-    const MacroParam& par = params[name];
-    if (params.IsNull(par))
-    {
-        return nullptr;
-    }
-    return par.GetValue();
+    MacroParam parameter(params[position]);
+    parameter.SetValue(text);
+    parlist.Add(parameter);
+    return true;
 }
 
 bool Preproc::Process(QOStream* out, const char* name)
@@ -483,10 +458,18 @@ Preproc::DefineSymb* Preproc::CreateExpandMacro(QIStream& in, MacTableList** par
         *params = new MacTableList();
         ReadNext(in);
         RString g;
+        if (_argumentDepth == _argumentBuffers.size())
+            _argumentBuffers.emplace_back();
+        QOStream& argument = _argumentBuffers[_argumentDepth++];
+        struct RestoreArgumentDepth
+        {
+            std::size_t& depth;
+            ~RestoreArgumentDepth() { --depth; }
+        } restore{_argumentDepth};
         bool end;
         do
         {
-            end = !LoadMacroParam(g, in);
+            end = !LoadMacroParam(g, in, argument);
             if (!smb.SetParam(p++, g.Data(), **params))
             {
                 error = prToManyParameters;
@@ -504,12 +487,12 @@ Preproc::DefineSymb* Preproc::CreateExpandMacro(QIStream& in, MacTableList** par
     return &smb;
 }
 
-bool Preproc::LoadMacroParam(RString& p, QIStream& in)
+bool Preproc::LoadMacroParam(RString& p, QIStream& in, QOStream& out)
 {
     error = prNoError;
     int zavorka = 0;
     bool uvozovky = false;
-    QOStream out;
+    out.rewind();
     for (;;)
     {
         switch (item)
@@ -579,11 +562,9 @@ void Preproc::ReadDefineParams(QIStream& str, DefineSymb& def)
 {
     SkipWhites(str);
     ReadNext(str);
-    int count = 0;
     while (item == lxText)
     {
-        def.AddParam(text, count);
-        count++;
+        def.AddParam(text);
         SkipWhites(str);
         ReadNext(str);
         if (item == lxComma)
@@ -596,7 +577,8 @@ void Preproc::ReadDefineParams(QIStream& str, DefineSymb& def)
 
 void Preproc::ReadDefineText(QIStream& str, DefineSymb& def)
 {
-    QOStream out;
+    QOStream& out = _definitionBuffer ? *_definitionBuffer : _definitionBuffer.emplace();
+    out.rewind();
     while (item != lxNewLine && item != lxEof)
     {
         if (item == lxBeginLineComment)
