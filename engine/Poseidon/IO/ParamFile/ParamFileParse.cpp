@@ -274,28 +274,46 @@ void ParamFile::ParsePlainText(QIStream& in)
     _entries.Compact();
 }
 
-LSError ParamFile::Parse(const char* name)
-{
-    SetName(name);
-
-    // Log full absolute path of file being parsed
 #ifdef _WIN32
-    char fullPath[512];
-    ::GetFullPathNameA(name, sizeof(fullPath), fullPath, nullptr);
+using ConfigDebugPath = char[512];
 #else
-    // realpath() may write up to PATH_MAX bytes into the buffer
-    char fullPath[PATH_MAX];
+using ConfigDebugPath = char[PATH_MAX];
+#endif
+
+static bool ConfigPathLoggingEnabled()
+{
+    const auto* logger = LogDetail::Get(Foundation::LogCategory::Core);
+    return logger->should_log(spdlog::level::debug) || logger->should_backtrace();
+}
+
+static void ResolveConfigDebugPath(const char* name, ConfigDebugPath& fullPath)
+{
+#ifdef _WIN32
+    if (!::GetFullPathNameA(name, sizeof(fullPath), fullPath, nullptr))
+#else
     if (!realpath(name, fullPath))
+#endif
     {
         strncpy(fullPath, name, sizeof(fullPath) - 1);
         fullPath[sizeof(fullPath) - 1] = '\0';
     }
-#endif
-    LOG_DEBUG(Core, "ParamFile::Parse() - Loading config file: {}", fullPath);
+}
+
+LSError ParamFile::Parse(const char* name)
+{
+    SetName(name);
+    ConfigDebugPath fullPath;
+    const bool logPath = ConfigPathLoggingEnabled();
+    if (logPath)
+    {
+        ResolveConfigDebugPath(name, fullPath);
+        LOG_DEBUG(Core, "ParamFile::Parse() - Loading config file: {}", fullPath);
+    }
 
     if (!QIFStreamB::FileExist(name))
     {
-        LOG_DEBUG(Core, "ParamFile::Parse() - File does not exist: {}", fullPath);
+        if (logPath)
+            LOG_DEBUG(Core, "ParamFile::Parse() - File does not exist: {}", fullPath);
         return LSOK;
     }
 
