@@ -201,7 +201,7 @@ static void CopyPlainRun(QIStream& in, QOStream& out, bool quoted)
     }
 }
 
-Preproc::Preproc() : filename("")
+Preproc::Preproc(bool reportMissingInclude) : _reportMissingInclude(reportMissingInclude), filename("")
 {
     out = nullptr;
     maclist = nullptr;
@@ -313,7 +313,8 @@ bool Preproc::Process(QOStream* out, const char* name, bool allowPlainText)
     QIStream* in = OnEnterInclude(name);
     if (in == nullptr)
     {
-        LOG_ERROR(Config, "Cannot include file {}", name);
+        if (_reportMissingInclude)
+            LOG_ERROR(Config, "Cannot include file {}", name);
         error = prStreamOpenError;
         return false;
     }

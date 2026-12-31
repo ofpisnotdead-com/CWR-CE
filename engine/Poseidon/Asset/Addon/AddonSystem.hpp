@@ -8,6 +8,8 @@
 namespace Poseidon
 {
 
+class PreparedAddonConfig;
+
 class AddonSystem
 {
   public:
@@ -20,7 +22,7 @@ class AddonSystem
     static void UnlockAllAddons();
     static void MarkAllAddonsLockable();
 
-    static bool   ParseAddonConfig(const RString& prefixPath);
+    static bool ParseAddonConfig(const RString& prefixPath, PreparedAddonConfig* prepared = nullptr);
     static void   ParseAllAddonConfigs();
     static void   ClearAddonConfigs();
 

@@ -1,3 +1,4 @@
+#include <Poseidon/IO/PreprocC/PreprocC.hpp>
 #include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 #include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -172,14 +173,14 @@ bool AddonSystem::CheckVersion(const RString& prefix, const ParamEntry& addon)
     return true;
 }
 
-bool AddonSystem::ParseAddonConfig(const RString& prefixPath)
+bool AddonSystem::ParseAddonConfig(const RString& prefixPath, PreparedAddonConfig* prepared)
 {
     RString filename;
 
     filename = prefixPath + RString("config.cpp");
     if (QIFStreamB::FileExist(filename))
     {
-        SRef<ParamFile> addon = new ParamFile;
+        SRef<ParamFile> addon;
         if (QIFStream::FileExists(filename))
         {
             RString folderPath;
@@ -192,12 +193,23 @@ bool AddonSystem::ParseAddonConfig(const RString& prefixPath)
             unixPath((char*)(const char*)folderPath);
 #endif
             SetCurrentDirectory(folderPath);
+            addon = new ParamFile;
             addon->Parse("config.cpp");
             SetCurrentDirectory(buf);
         }
         else
         {
-            addon->Parse(filename);
+            if (prepared && !prepared->Validate(filename))
+                prepared = nullptr;
+            if (prepared)
+                addon = prepared->TakeTyped();
+            if (addon)
+                addon->PublishPrepared();
+            else
+            {
+                addon = new ParamFile;
+                addon->Parse(filename, prepared ? &prepared->Text() : nullptr);
+            }
         }
 
         if (CheckVersion(prefixPath, *addon))
@@ -215,8 +227,12 @@ bool AddonSystem::ParseAddonConfig(const RString& prefixPath)
         filename = prefixPath + RString("config.bin");
         if (QIFStreamB::FileExist(filename))
         {
-            SRef<ParamFile> addon = new ParamFile;
-            addon->ParseBin(filename);
+            SRef<ParamFile> addon = prepared ? prepared->PublishBinary(filename) : SRef<ParamFile>();
+            if (!addon)
+            {
+                addon = new ParamFile;
+                addon->ParseBin(filename);
+            }
             if (CheckVersion(prefixPath, *addon))
             {
                 addon->SetOwner(CheckAddonName(*addon));
