@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <string_view>
 #include <Poseidon/Foundation/Strings/RString.hpp>
@@ -288,6 +289,123 @@ TEST_CASE("Mapped PBO reads decode a compressed entry through a bank view", "[qs
     bytes.stored[0] ^= 1;
     CHECK_FALSE(bank.MatchesMapped("probe.cpp", bytes));
     CHECK_FALSE(bank.ReadMapped("absent.cpp"));
+
+    const std::filesystem::path stem(base);
+    const std::string folder = stem.parent_path().string() + "/";
+    BankList staged;
+    REQUIRE(staged.Stage(folder.c_str(), "", stem.filename().string().c_str(), true, nullptr, nullptr));
+    REQUIRE(staged[0].ReadMapped("probe.cpp"));
+    const auto missing = stem.filename().string() + "-missing";
+    REQUIRE_FALSE(std::filesystem::exists(folder + missing + ".pbo"));
+    CHECK_FALSE(staged.Stage(folder.c_str(), "", missing.c_str(), true, nullptr, nullptr));
+    const auto incomplete = stem.filename().string() + "-incomplete";
+    const auto incompletePath = folder + incomplete + ".pbo";
+    std::filesystem::copy_file(path, incompletePath, std::filesystem::copy_options::overwrite_existing);
+    std::filesystem::resize_file(incompletePath, std::filesystem::file_size(path) - 1);
+    CHECK_FALSE(staged.Stage(folder.c_str(), "", incomplete.c_str(), true, nullptr, nullptr));
+
+    REQUIRE(staged.Size() == 1);
+    const auto& stagedEntry = staged[0].FindFileInfo("probe.cpp");
+    REQUIRE_FALSE(QFBank::IsNull(stagedEntry));
+    auto& published = mounted.Publish(std::move(staged[0]), stem.filename().string().c_str());
+    CHECK(&published.FindFileInfo("probe.cpp") == &stagedEntry);
+    staged.Resize(0);
+    const auto payload = published.ReadMapped("probe.cpp");
+    REQUIRE(payload);
+    CHECK(std::string_view(payload->GetData(), payload->GetSize()) == data);
+}
+
+class ScopedBankTestDirectory
+{
+  public:
+    ScopedBankTestDirectory()
+        : path(std::filesystem::temp_directory_path() / ("cwr-bank-test-" + std::to_string(std::random_device{}())))
+    {
+        REQUIRE(std::filesystem::create_directory(path));
+    }
+
+    ~ScopedBankTestDirectory()
+    {
+        std::error_code error;
+        std::filesystem::remove_all(path, error);
+    }
+
+    const std::filesystem::path path;
+};
+
+TEST_CASE("Publishing a staged bank activates a loose file override", "[qstream][bank]")
+{
+    const ScopedBankTestDirectory directory;
+    const auto folder = directory.path.string() + PATH_SEP_STR;
+    const auto overrideDir = directory.path / "publish-override";
+    WriteSingleEntryBank(folder + "publish-override.pbo", "probe.cpp", "packed", 0, 6);
+    std::filesystem::create_directory(overrideDir);
+    {
+        std::ofstream out(overrideDir / "probe.cpp", std::ios::binary);
+        out << "loose";
+        REQUIRE(out.good());
+    }
+
+    BankList staged;
+    REQUIRE(staged.Stage(folder.c_str(), folder.c_str(), "publish-override", false, nullptr, nullptr));
+    const auto mapped = staged[0].ReadMapped("probe.cpp");
+    REQUIRE(mapped);
+    CHECK(std::string_view(mapped->GetData(), mapped->GetSize()) == "packed");
+    BankFileBytes packedBytes;
+    const auto packed = staged[0].ReadMapped("probe.cpp", &packedBytes);
+    REQUIRE(packed);
+    CHECK(std::string_view(packed->GetData(), packed->GetSize()) == "packed");
+    REQUIRE(staged[0].MatchesMapped("probe.cpp", packedBytes));
+
+    BankList mounted;
+    const auto& bank = mounted.Publish(std::move(staged[0]), "publish-override");
+    CHECK_FALSE(bank.MatchesMapped("probe.cpp", packedBytes));
+    CHECK_FALSE(bank.ReadMapped("probe.cpp"));
+    const auto loose = bank.Read("probe.cpp");
+    REQUIRE(loose);
+    CHECK(std::string_view(loose->GetData(), loose->GetSize()) == "loose");
+}
+
+TEST_CASE("Normal bank loading remains available when file logging disables staging", "[qstream][bank]")
+{
+    const ScopedBankTestDirectory directory;
+    const auto folder = directory.path.string() + PATH_SEP_STR;
+    WriteSingleEntryBank(folder + "serial-bank.pbo", "probe.cpp", "packed", 0, 6);
+
+    struct FileLogging
+    {
+        const std::filesystem::path oldDirectory = std::filesystem::current_path();
+        const bool previous = GLogFileOps;
+        explicit FileLogging(const std::filesystem::path& path)
+        {
+            std::filesystem::current_path(path);
+            GLogFileOps = true;
+        }
+        ~FileLogging()
+        {
+            GLogFileOps = previous;
+            std::error_code error;
+            std::filesystem::current_path(oldDirectory, error);
+        }
+    } logging(directory.path);
+
+    BankList staged;
+    CHECK_FALSE(staged.Stage(folder.c_str(), "", "serial-bank", true, nullptr, nullptr));
+    CHECK(staged.Size() == 0);
+
+    {
+        BankList mounted;
+        mounted.Load(folder.c_str(), "", "serial-bank", true);
+        REQUIRE(mounted.Size() == 1);
+        const auto payload = mounted[0].Read("probe.cpp");
+        REQUIRE(payload);
+        CHECK(std::string_view(payload->GetData(), payload->GetSize()) == "packed");
+    }
+
+    std::ifstream log(directory.path / "FilesUsed" / "serial-bank.log");
+    std::string entry;
+    REQUIRE(std::getline(log, entry));
+    CHECK(entry == "probe.cpp");
 }
 
 TEST_CASE("QIFStreamB - FileExist with context", "[qstream][bank][streamb]")

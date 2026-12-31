@@ -79,6 +79,9 @@ class BankList : public AutoArray<QFBank>
   public:
     void Load(const RString& path, const RString& bankPrefix, const RString& bName, bool emptyPrefix,
               OpenCallback beforeOpen = nullptr, OpenCallback afterOpen = nullptr, BankContextBase* context = nullptr);
+    bool Stage(const RString& path, const RString& bankPrefix, const RString& name, bool emptyPrefix,
+               OpenCallback beforeOpen, BankContextBase* context);
+    QFBank& Publish(QFBank&& bank, const RString& name);
     void Unload(const RString& bankPrefix, const RString& bName, bool emptyPrefix);
     void Lock(const RString& prefix);
     void Unlock(const RString& prefix);
@@ -237,12 +240,14 @@ class QFBank
     //! set true when an attempt to open (DoOpen) failed
     bool _error;
 
+    friend class BankList;
     struct Header;
     void SetOpenParameters(RString filename, OpenCallback beforeOpen, BankContextBase* context);
     void AttachReadHandle(WINHANDLE handle);
     bool ReadHeader(Header& header);
     bool ReadEncryptedHeader(Header& header);
     uint32_t SeekPayloadEnd(int headerSize, int64_t payloadSize);
+    bool TryPrepare(RString name, OpenCallback beforeOpen, BankContextBase* context);
     const FileInfoO* FindMappedFile(const char* name) const;
     const char* MappedPayload(const FileInfoO& info) const;
     static QFBankFunctions* _defaultFunctions;
