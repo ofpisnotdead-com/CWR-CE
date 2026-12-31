@@ -84,6 +84,23 @@ TEST_CASE("RString - Copy and Reference Counting", "[strings]")
     }
 }
 
+TEST_CASE("String bank growth preserves the canonical character buffer", "[strings]")
+{
+    RStringBank bank;
+    const RStringS original = bank.Add("StableName");
+
+    for (int i = 0; i < 2048; ++i)
+        bank.Add(("Entry" + std::to_string(i)).c_str());
+
+    REQUIRE(bank.Get("StableName").Data() == original.Data());
+    CHECK(bank.Add("StableName").Data() == original.Data());
+    CHECK(RStringBank::IsNull(bank.Get("stablename")));
+
+    bank.Unregister("StableName");
+    CHECK(RStringBank::IsNull(bank.Get("StableName")));
+    CHECK(bank.Add("StableName").Data() != original.Data());
+}
+
 TEST_CASE("Interned string identity survives concurrent lookup and release", "[strings]")
 {
     constexpr auto name = "ConcurrentStringBankName";
