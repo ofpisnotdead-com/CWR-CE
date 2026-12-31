@@ -1,3 +1,4 @@
+#include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 #include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Asset/Addon/AddonSystem.hpp>
@@ -304,11 +305,12 @@ void AddonDependency::Resolved(const AddonDependency& dep)
 
 void AddonSystem::ParseAllAddonConfigs()
 {
+    SCOPED_PERF_TIMER(Config, "Addon dependency order and merge");
     AutoArray<AddonDependency> dependencies;
 
     for (int i = 0; i < s_addonConfigs.Size(); i++)
     {
-        const ParamFile& config = *s_addonConfigs.Get(i);
+        ParamFile& config = *s_addonConfigs.Get(i);
         AddonDependency& dep = dependencies.Append();
         dep.addon = &config;
         dep.preloaded = false;
@@ -374,7 +376,7 @@ void AddonSystem::ParseAllAddonConfigs()
     {
         Log("Parsing addon config '%s' %s", (const char*)GetAddonName(*resolved[i].addon),
             resolved[i].preloaded ? "(preloaded)" : "");
-        Pars.Update(*resolved[i].addon);
+        Pars.UpdateFromAddon(std::move(*resolved[i].addon));
     }
 
     Pars.SetFile(&Pars);

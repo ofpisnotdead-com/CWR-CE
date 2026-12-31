@@ -1615,15 +1615,27 @@ const RStringB& ParamClass::GetOwner() const
 void ParamClass::SetOwner(RString owner, bool subentries)
 {
     owner.Lower();
-    _owner = owner;
+    const RStringB normalized(owner);
+    _owner = normalized;
     if (!subentries)
     {
         return;
     }
-    for (int i = 0; i < _entries.Size(); i++)
+
+    auto apply = [&normalized](const auto& recurse, ParamClass& parent) -> void
     {
-        _entries[i]->SetOwner(owner, subentries);
-    }
+        for (int i = 0; i < parent._entries.Size(); ++i)
+        {
+            const auto& entry = parent._entries[i];
+            if (entry->IsClass())
+            {
+                auto& child = static_cast<ParamClass&>(*entry);
+                child._owner = normalized;
+                recurse(recurse, child);
+            }
+        }
+    };
+    apply(apply, *this);
 }
 
 bool ParamClass::CheckVisible(IParamVisibleTest& visible) const
@@ -2216,6 +2228,61 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
 
 void ParamClass::Update(const ParamClass& source)
 {
+    UpdateEntries(source, nullptr);
+}
+
+void ParamClass::UpdateFromAddon(ParamClass&& source)
+{
+    UpdateEntries(source, &source);
+}
+
+bool ParamClass::CanMoveAddonSubtree() const
+{
+    if (_base || _access != PADefault || _owner == RStringB())
+        return false;
+
+    for (int i = 0; i < _entries.Size(); ++i)
+    {
+        const auto& entry = _entries[i];
+        if (const auto* child = entry->GetClassInterface())
+        {
+            if (!child->CanMoveAddonSubtree())
+                return false;
+        }
+        else if (entry->IsArray())
+        {
+            if (entry->GetAccessMode() != PADefault)
+                return false;
+        }
+        else if (!entry->IsFloatValue() && !entry->IsIntValue() && !entry->IsTextValue())
+            return false;
+    }
+    return true;
+}
+
+bool ParamClass::TakeAddonEntry(SRef<ParamEntry>& sourceEntry)
+{
+    if (auto* child = sourceEntry->GetClassInterface())
+    {
+        if (!child->CanMoveAddonSubtree())
+            return false;
+        child->_parent = this;
+    }
+    else if (sourceEntry->IsArray())
+    {
+        if (sourceEntry->GetAccessMode() != PADefault)
+            return false;
+    }
+    else if (_access >= PAReadAndCreate ||
+             (!sourceEntry->IsFloatValue() && !sourceEntry->IsIntValue() && !sourceEntry->IsTextValue()))
+        return false;
+
+    _entries.Add(std::move(sourceEntry));
+    return true;
+}
+
+void ParamClass::UpdateEntries(const ParamClass& source, ParamClass* ownedSource)
+{
     if (_access >= PAReadOnly)
     {
         if (source.GetEntryCount() > 0)
@@ -2231,12 +2298,16 @@ void ParamClass::Update(const ParamClass& source)
         const ParamEntry& srcEntry = source.GetEntry(i);
         // do not update base class, instead add new class
         ParamEntry* dstEntry = Find(srcEntry.GetName(), false, false, DefaultAccess);
+        if (ownedSource && !dstEntry && TakeAddonEntry(ownedSource->_entries[i]))
+            continue;
         if (srcEntry.IsClass())
         {
+            const auto* srcCls = static_cast<const ParamClass*>(&srcEntry);
             if (!dstEntry)
             {
-                dstEntry = new ParamClass(srcEntry.GetName());
-                dstEntry->SetOwner(srcEntry.GetOwner());
+                auto* newClass = new ParamClass(srcEntry.GetName());
+                newClass->_owner = srcCls->_owner == RStringB() ? RStringB("") : srcCls->_owner;
+                dstEntry = newClass;
                 NewEntry(dstEntry, true);
             }
             else if (!dstEntry->IsClass())
@@ -2245,7 +2316,6 @@ void ParamClass::Update(const ParamClass& source)
                 return;
             }
 
-            const ParamClass* srcCls = static_cast<const ParamClass*>(&srcEntry);
             ParamClass* dstCls = static_cast<ParamClass*>(dstEntry);
             dstCls->_parent = this;
             if (srcCls->_base)
@@ -2292,7 +2362,7 @@ void ParamClass::Update(const ParamClass& source)
                     }
                 }
             }
-            dstCls->Update(*srcCls);
+            dstCls->UpdateEntries(*srcCls, ownedSource ? ownedSource->_entries[i]->GetClassInterface() : nullptr);
         }
         else if (srcEntry.IsArray())
         {
