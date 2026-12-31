@@ -363,6 +363,7 @@ class ParamFile : public ParamClass
     static EvaluatorFunctions* EvaluatorForExpression();
     void ParseEntries(QIStream& in);
     void FinishTextParse(QIStream& in);
+    void LoadBinaryVariables(SerializeBinStream& stream, const char* name);
     static PreprocessorFunctions* _defaultPreprocFunctions;
     static LocalizeStringFunctions* _defaultLocalizeStringFunctions;
     static CRCFunctions* _defaultCRCFunctions;
@@ -414,6 +415,8 @@ class ParamFile : public ParamClass
     LSError Parse(const char* name);
     LSError Parse(const char* name, const std::string* prepared);
     static SRef<ParamFile> PrepareTyped(const char* name, std::string_view text);
+    static SRef<ParamFile> PrepareBinary(const char* name, QIStream& in);
+    void PublishPreparedBinary(const char* name, std::string_view variables);
     void PublishPrepared();
     LSError Save(const char* name) const;
     void Parse(QIStream& f);

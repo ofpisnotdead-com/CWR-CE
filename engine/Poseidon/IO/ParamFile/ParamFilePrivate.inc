@@ -479,6 +479,7 @@ static ParamEntry* CreateParamValue(SerializeBinStream& f)
         case SVInt:
             return new ParamValueInt();
         default:
+            DetachedConfigParse::RequireMainThread();
             LOG_ERROR(Core, "Unknown value type {}", type);
             return new ParamValue();
     }
@@ -681,6 +682,7 @@ static IParamArrayValue* CreateParamArrayValue(SerializeBinStream& f)
         case SVArray:
             return new ParamArrayValueArray();
         default:
+            DetachedConfigParse::RequireMainThread();
             LOG_ERROR(Core, "Unknown value type {}", type);
             return new ParamArrayValue("");
     }

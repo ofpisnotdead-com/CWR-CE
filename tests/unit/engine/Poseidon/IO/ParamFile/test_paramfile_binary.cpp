@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <thread>
 #include <vector>
 
 using namespace TestFixtures;
@@ -803,6 +804,84 @@ TEST_CASE("ParamFile::SerializeBin rejects a base that names a non-class", "[par
     ParamFile loaded;
     loaded.SerializeBin(f);
     REQUIRE(f.GetError() == SerializeBinStream::EFileStructure); // rejected before the bad cast is walked
+}
+
+TEST_CASE("Prepared binary config loads inherited values and defers variables until publication", "[paramfile][binary]")
+{
+    using namespace Poseidon;
+    constexpr char filename[] = "packed\\config.bin";
+    auto source = ParamFile::PrepareTyped(filename, R"(
+        class Base { count = 17; };
+        class Derived : Base { values[] = {1, 2.5, "test"}; };
+    )");
+    REQUIRE(source.NotNull());
+
+    QOStream output;
+    SerializeBinStream save(&output);
+    source->SerializeBin(save);
+    int savedTag = 1234;
+    save.Transfer(savedTag);
+    REQUIRE(save.GetError() == SerializeBinStream::EOK);
+    std::string data(output.str(), output.pcount());
+    REQUIRE(data.size() > 12);
+    REQUIRE(std::string_view(data.data(), 8) == std::string_view("\0raP\x04\0\0\0", 8));
+
+    struct TrackingEvaluator : EvaluatorFunctions
+    {
+        std::thread::id loadThread;
+        int loadedTag = 0;
+
+        GameVarSpace* LoadVariables(SerializeBinStream& stream) override
+        {
+            loadThread = std::this_thread::get_id();
+            stream.Transfer(loadedTag);
+            return nullptr;
+        }
+    } evaluator;
+    struct RestoreEvaluator
+    {
+        EvaluatorFunctions* previous = ParamFile::DefaultEvalFunctions();
+        ~RestoreEvaluator() { ParamFile::SetDefaultEvalFunctions(previous); }
+    } restore;
+    ParamFile::SetDefaultEvalFunctions(&evaluator);
+
+    SECTION("supported binary")
+    {
+        QIStream stream(data.data(), static_cast<int>(data.size()));
+        SRef<ParamFile> prepared;
+        std::jthread worker([&] { prepared = ParamFile::PrepareBinary(filename, stream); });
+        worker.join();
+        REQUIRE(prepared.NotNull());
+        CHECK(evaluator.loadThread == std::thread::id{});
+        CHECK(stream.rest() == static_cast<int>(sizeof(savedTag)));
+
+        prepared->PublishPreparedBinary(filename, std::string_view(stream.act(), stream.rest()));
+        CHECK(evaluator.loadedTag == savedTag);
+        CHECK(evaluator.loadThread == std::this_thread::get_id());
+        const auto& derived = (*prepared) >> "Derived";
+        CHECK((derived >> "count").GetInt() == 17);
+        const auto& values = derived >> "values";
+        REQUIRE(values.GetSize() == 3);
+        CHECK(values[0].GetInt() == 1);
+        CHECK(values[1].GetFloat() == 2.5f);
+        CHECK(std::string_view(values[2].GetValue().Data()) == "test");
+    }
+
+    SECTION("older binary keeps the ordinary loader")
+    {
+        data[4] = 3;
+        QIStream stream(data.data(), static_cast<int>(data.size()));
+        CHECK(ParamFile::PrepareBinary(filename, stream).IsNull());
+        CHECK(evaluator.loadThread == std::thread::id{});
+    }
+
+    SECTION("missing variables keep the ordinary loader")
+    {
+        data.resize(data.size() - sizeof(savedTag));
+        QIStream stream(data.data(), static_cast<int>(data.size()));
+        CHECK(ParamFile::PrepareBinary(filename, stream).IsNull());
+        CHECK(evaluator.loadThread == std::thread::id{});
+    }
 }
 
 #pragma clang diagnostic pop
