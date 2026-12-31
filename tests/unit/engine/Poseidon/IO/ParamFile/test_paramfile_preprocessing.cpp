@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/PreprocC/Preproc.h>
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include "../Support/test_fixtures.hpp"
 #include <fstream>
@@ -984,3 +985,31 @@ TEST_CASE("ParamFile - #ifdef around classes", "[paramfile][preproc][ifdef]")
 // - Type coercion and conversion
 //
 // This completes Phase 3 of the ParamFile testing plan.
+
+TEST_CASE("Macro expansion retains outer arguments across nested calls", "[paramfile][preproc]")
+{
+    class MacroInput : public Poseidon::Preproc
+    {
+        QIStream _input;
+
+      public:
+        explicit MacroInput(std::string_view input) : _input(input.data(), static_cast<int>(input.size())) {}
+
+      private:
+        QIStream* OnEnterInclude(const char*) override { return &_input; }
+        void OnExitInclude(QIStream*) override {}
+    };
+
+    MacroInput preprocess("#define ADD(x,y) (x + y)\n"
+                          "#define LABEL(x) #x\n"
+                          "#define TEXT(x) \"x 123 / path\" x\n"
+                          "value = ADD(123,ADD(4,5));\n"
+                          "label = LABEL(example);\n"
+                          "text = TEXT(end);");
+    QOStream output;
+    REQUIRE(preprocess.Process(&output, "macro-config.cpp"));
+    const std::string_view expanded(output.str(), output.pcount());
+    CHECK(expanded.find("value = (123 + (4 + 5));") != std::string_view::npos);
+    CHECK(expanded.find("label = \"example\";") != std::string_view::npos);
+    CHECK(expanded.find("text = \"x 123 / path\" end;") != std::string_view::npos);
+}

@@ -9,8 +9,8 @@
 
 #include <Poseidon/Foundation/Containers/HashMap.hpp>
 
-
-
+#include <deque>
+#include <optional>
 
 namespace Poseidon
 {
@@ -63,8 +63,11 @@ enum PreprocLexItem
 class Preproc  
   {
   QOStream *out;
-  
-  public:
+  std::optional<QOStream> _definitionBuffer;
+  std::deque<QOStream> _argumentBuffers;
+  std::size_t _argumentDepth = 0;
+
+public:
 
   class Symbol
 	{
@@ -124,11 +127,12 @@ class Preproc
 
 	class DefineSymb:public MacroParam
 	  {
-	  MacroParams params;
-	  int blocked;
-	  public:
-		DefineSymb() {blocked=1;}
-		DefineSymb(const char *x,const char *expand):MacroParam(x)
+          AutoArray<RString> params;
+          int blocked;
+
+        public:
+          DefineSymb() { blocked = 1; }
+          DefineSymb(const char* x, const char* expand) : MacroParam(x)
 		  {
 		  SetValue(expand);
 		  blocked=1;
@@ -137,10 +141,9 @@ class Preproc
 		DefineSymb& operator=(const DefineSymb &other) 
 		  {params=other.params;MacroParam::operator=(other);return *this;}
 
-	  public: 
-		const char *GetParam(const char *name);
-		void AddParam(const char *name, int poradi);
-  		bool SetParam(int poradi, const char *text, MacroParams& parlist);
+	  public:
+        void AddParam(const char* name);
+        bool SetParam(int poradi, const char *text, MacroParams& parlist);
 		void Block() {blocked++;}
 		void Unblock() {if (blocked>0) { blocked--;
 }}
@@ -197,7 +200,7 @@ class Preproc
 	bool TryExpandMacro(QIStream& in,QOStream &out);
 	void ReadDefineText(QIStream &str, DefineSymb& def);
 	void ReadDefineParams(QIStream &str,DefineSymb& def);
-	bool LoadMacroParam(RString& p,QIStream &in);
+    bool LoadMacroParam(RString& p, QIStream& in, QOStream& out);
     DefineSymb * CreateExpandMacro(QIStream &in, MacTableList **params); //text obsahuje jmeno makra
 	bool DoDefineBlock(QIStream &in);
 	bool DoIncludeBlock(QIStream& in);
