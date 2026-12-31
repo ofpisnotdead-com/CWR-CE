@@ -245,6 +245,7 @@ class BankHeaderReader
     DWORD _next = 0;
     DWORD _end = 0;
     bool _failed = false;
+    bool _truncated = false;
 
     bool Fill()
     {
@@ -261,6 +262,7 @@ class BankHeaderReader
     {
         if (_next == _end && !Fill())
         {
+            _truncated = true;
             return EOF;
         }
         return static_cast<unsigned char>(_buffer[_next++]);
@@ -275,6 +277,7 @@ class BankHeaderReader
             if (_next == _end && !Fill())
             {
                 _failed = true;
+                _truncated = true;
                 return;
             }
             const auto count = std::min(static_cast<DWORD>(size), _end - _next);
@@ -286,6 +289,7 @@ class BankHeaderReader
     }
 
     bool fail() const { return _failed; }
+    bool Truncated() const { return _truncated; }
 
     void SyncFilePosition()
     {
@@ -766,6 +770,38 @@ bool QFBank::Load()
 
     END_SERIALIZE
     return true;
+}
+
+bool QFBank::TryPrepare(RString name, OpenCallback beforeOpen, BankContextBase* context)
+{
+    RString filename = BankFilename(name);
+    HANDLE handle = OpenFileForRead(filename);
+    if (handle == INVALID_HANDLE_VALUE)
+        return false;
+
+    SetOpenParameters(std::move(filename), beforeOpen, context);
+    AttachReadHandle((WINHANDLE)(intptr_t)handle);
+    _pos = _wantPos = 0;
+    Header header(handle);
+    if (!ReadHeader(header) || header.encryption.GetLength() > 0 || header.reader.Truncated())
+        return false;
+
+    header.reader.SyncFilePosition();
+    const int headerSize = SetFilePointer(_handle, 0, nullptr, FILE_CURRENT);
+    if (headerSize < 0 || header.entry.name.GetLength() != 0 || header.entry.length != 0 ||
+        header.payloadSize > INT_MAX - headerSize)
+        return false;
+
+    BEG_SERIALIZE
+    const auto end = header.payloadSize + headerSize;
+    if (static_cast<int>(SeekPayloadEnd(headerSize, header.payloadSize)) == end)
+    {
+        Ref<IFileBuffer> mapped = new FileBufferMapped(handle, 0, INT_MAX);
+        if (!mapped->GetError() && mapped->GetSize() >= end)
+            _fileAccess = mapped;
+    }
+    END_SERIALIZE
+    return _fileAccess.NotNull();
 }
 
 void QFBank::Unload()
@@ -1457,6 +1493,30 @@ void BankList::Load(const RString& path, const RString& bankPrefix, const RStrin
         Resize(oldSize);
         return;
     }
+}
+
+bool BankList::Stage(const RString& path, const RString& bankPrefix, const RString& name, bool emptyPrefix,
+                     OpenCallback beforeOpen, BankContextBase* context)
+{
+    if (GLogFileOps)
+        return false;
+
+    const int index = Size();
+    QFBank& bank = Append();
+    bank.SetPrefix((emptyPrefix ? name : bankPrefix + name) + PATH_SEP_STR);
+    if (bank.TryPrepare(path + name, beforeOpen, context))
+        return true;
+    Resize(index);
+    return false;
+}
+
+QFBank& BankList::Publish(QFBank&& pending, const RString& name)
+{
+    auto& bank = Append();
+    bank = std::move(pending);
+    Log("Open bank %s", static_cast<const char*>(name));
+    bank.ScanPatchFiles(bank.GetPrefix(), RString());
+    return bank;
 }
 
 void BankList::Unload(const RString& bankPrefix, const RString& bName, bool emptyPrefix)
