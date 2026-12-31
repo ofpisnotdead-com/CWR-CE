@@ -84,7 +84,6 @@ void ParamFileContext::TransferString(SerializeBinStream& f, RStringB& string)
         else
         {
             // transfer new index and string defition
-            RStringB stringB = (const char*)string;
             index = _strings.Add(stringB);
             TransferIndex(f, index);
             f.Transfer(stringB);
@@ -103,7 +102,7 @@ void ParamFileContext::TransferString(SerializeBinStream& f, RStringB& string)
         if (index < _strings.Size())
         {
             // old string - use it
-            string = (const char*)(_strings[index]);
+            string = _strings[index];
         }
         else
         {
@@ -117,11 +116,8 @@ void ParamFileContext::TransferString(SerializeBinStream& f, RStringB& string)
                 f.SetError(f.EFileStructure);
                 return;
             }
-            RStringB stringB;
-            f.Transfer(stringB);
-            _strings.Access(index);
-            _strings[index] = stringB;
-            string = (const char*)stringB;
+            f.Transfer(string);
+            _strings.Add(string);
         }
     }
 }
