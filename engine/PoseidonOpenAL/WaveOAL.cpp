@@ -890,7 +890,7 @@ void WaveOAL::Play()
 {
     if (_queued)
         return; // Waiting for predecessor in Queue() chain — see WaveOAL.hpp
-    if (_state.terminated)
+    if (_state.terminated || _loadError)
         return;
     if (_playing)
         return; // Already playing — no-op (DX8 behavior)

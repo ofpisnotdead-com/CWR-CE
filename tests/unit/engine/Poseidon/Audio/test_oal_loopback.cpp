@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <stdint.h>
 #include <format>
+#include <memory>
 
 using namespace Poseidon;
 using Catch::Approx;
@@ -195,6 +196,55 @@ TEST_CASE("OpenAL streamed speech primes audio on first commit", "[Audio][integr
 
     wave->Release();
     delete sys;
+}
+
+TEST_CASE("OpenAL speech wave that failed to load ends after Play", "[Audio][integration][speech]")
+{
+    std::unique_ptr<SoundSystemOAL> sys(dynamic_cast<SoundSystemOAL*>(CreateSoundSystemOAL()));
+    if (!sys)
+    {
+        SKIP("default OpenAL output device unavailable");
+    }
+
+    Ref<WaveOAL> wave = static_cast<WaveOAL*>(sys->CreateWave("voice\\adam\\.wss", false, false));
+    REQUIRE(wave.NotNull());
+    REQUIRE(wave->State() == WaveState::Terminal);
+
+    wave->SetKind(WaveSpeech);
+    wave->Play();
+    sys->Commit();
+
+    CHECK(wave->State() == WaveState::Terminal);
+    CHECK(wave->IsStopped());
+    CHECK(wave->IsTerminated());
+}
+
+TEST_CASE("OpenAL speech queue ends when a queued wave failed to load", "[Audio][integration][speech]")
+{
+    std::unique_ptr<SoundSystemOAL> sys(dynamic_cast<SoundSystemOAL*>(CreateSoundSystemOAL()));
+    if (!sys)
+    {
+        SKIP("default OpenAL output device unavailable");
+    }
+
+    const std::string wav = GET_FIXTURE("audio/tone.wav");
+    Ref<WaveOAL> head = static_cast<WaveOAL*>(sys->CreateWave(wav.c_str(), false, true));
+    Ref<WaveOAL> missing = static_cast<WaveOAL*>(sys->CreateWave("voice\\adam\\.wss", false, false));
+    REQUIRE(head.NotNull());
+    REQUIRE(missing.NotNull());
+
+    head->SetKind(WaveSpeech);
+    missing->SetKind(WaveSpeech);
+    head->Play();
+    sys->Commit();
+    REQUIRE(head->State() == WaveState::Playing);
+    missing->Queue(head, 1);
+
+    head->PlayUntilStopValue(0.0f);
+    head->SetStopValue(1.0f);
+    (void)head->IsTerminated();
+    sys->Commit();
+    CHECK(head->IsTerminated());
 }
 
 TEST_CASE("OpenAL focus mute keeps background playback active", "[Audio][focus][integration]")
