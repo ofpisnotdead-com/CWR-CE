@@ -1,0 +1,6 @@
+tags = ["headless", "save-load"]
+binary = "PoseidonGame"
+data_dir = "packages/Demo"
+mission = "tests/integration/missions/command_menu_basic.Demo"
+timeout = 90
+assert_timeout = 30

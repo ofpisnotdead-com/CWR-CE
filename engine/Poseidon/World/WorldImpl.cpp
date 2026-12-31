@@ -1718,6 +1718,7 @@ LSError World::Serialize(ParamArchive& ar, int message)
         PARAM_CHECK(ar.SerializeArray("addons", addons, 1))
         ActivateAddons(addons);
     }
+    PARAM_CHECK(SerializeWorldSimulationTime(ar))
     DWORD tLand = GetTickCount();
     PARAM_CHECK(ar.Serialize("Landscape", *land, 1))
     LOG_DEBUG(Core, "LOAD: Serialize Landscape {}ms", GetTickCount() - tLand);
@@ -1738,7 +1739,6 @@ LSError World::Serialize(ParamArchive& ar, int message)
         _sensorList = new SensorList;
     }
     PARAM_CHECK(ar.Serialize("Clock", Glob.clock, 1))
-    PARAM_CHECK(SerializeWorldSimulationTime(ar))
     PARAM_CHECK(ar.Serialize("GameState", GGameState, 1))
 
     PARAM_CHECK(ar.Serialize("actualOvercast", _actualOvercast, 1))
