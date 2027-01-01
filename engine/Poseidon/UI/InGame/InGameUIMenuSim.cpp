@@ -1011,33 +1011,11 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             {
                 if (_target.IdExact() && _target.IdExact() != vehicle && !_target->vanished)
                 {
-                    if (transport->IsLocal())
-                    {
-                        transport->SendTarget(_target);
-                    }
-                    else
-                    {
-                        RadioMessageVTarget msg(transport, _target);
-                        GetNetworkManager().SendRadioMessage(&msg);
-                    }
-                    _lockTarget = _target;
-                    _timeSendTarget = UITIME_MAX;
-                    _lockAimValidUntil = Glob.uiTime - 60;
+                    SetVehicleTarget(transport, _target);
                 }
                 else
                 {
-                    if (transport->IsLocal())
-                    {
-                        transport->SendTarget(nullptr);
-                    }
-                    else
-                    {
-                        RadioMessageVTarget msg(transport, nullptr);
-                        GetNetworkManager().SendRadioMessage(&msg);
-                    }
-                    _lockTarget = nullptr;
-                    _timeSendTarget = UITIME_MAX;
-                    _lockAimValidUntil = Glob.uiTime - 60;
+                    SetVehicleTarget(transport, nullptr);
                 }
             }
 
