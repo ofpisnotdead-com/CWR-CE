@@ -61,7 +61,6 @@ const static MotionEdge NoEdge;
 
 MotionPath::MotionPath() {}
 
-BankArray<AnimationRT> AnimationRTBank;
 BankArray<WeightInfo> WeigthBank;
 
 MotionPath::~MotionPath() = default;

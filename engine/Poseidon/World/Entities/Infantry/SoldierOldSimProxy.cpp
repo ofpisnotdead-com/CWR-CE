@@ -22,11 +22,68 @@
 #include <Poseidon/Foundation/Types/RemoveLinks.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 #include <Random/randomGen.hpp>
+#include <map>
+#include <unordered_map>
 
 namespace Poseidon
 {
 using namespace Foundation;
 using Foundation::EnumName;
+
+namespace
+{
+class ManAnimationBank
+{
+    struct PathHash
+    {
+        size_t operator()(const RStringB& path) const { return std::hash<const char*>{}(path.Data()); }
+    };
+
+    struct CompareNames
+    {
+        bool operator()(const AnimationRTName& left, const AnimationRTName& right) const
+        {
+            if (left.skeleton.GetRef() != right.skeleton.GetRef())
+                return std::less<const Skeleton*>{}(left.skeleton.GetRef(), right.skeleton.GetRef());
+            return strcmpi(left.name, right.name) < 0;
+        }
+    };
+
+    std::unordered_map<RStringB, RStringB, PathHash> _paths;
+    std::map<AnimationRTName, Ref<AnimationRT>, CompareNames> _animations;
+
+  public:
+    const RStringB& ResolvePath(const RStringB& file)
+    {
+        const auto found = _paths.find(file);
+        if (found != _paths.end())
+            return found->second;
+        return _paths.emplace(file, GetAnimationName(file)).first->second;
+    }
+
+    AnimationRT* Load(const AnimationRTName& name)
+    {
+        const auto found = _animations.find(name);
+        if (found != _animations.end())
+            return found->second.GetRef();
+
+        const Ref<AnimationRT> animation = new AnimationRT(name);
+        return _animations.try_emplace(name, animation).first->second.GetRef();
+    }
+
+    void Clear()
+    {
+        _animations.clear();
+        _paths.clear();
+    }
+};
+
+ManAnimationBank& ManAnimations()
+{
+    [[clang::no_destroy]] static ManAnimationBank bank;
+    return bank;
+}
+} // namespace
 
 bool Man::CastProxyShadow(int level, int index) const
 {
@@ -1098,7 +1155,7 @@ void ManCompact()
 void ManCleanUp()
 {
     using namespace Poseidon;
-    AnimationRTBank.Clear();
+    ManAnimations().Clear();
     WeigthBank.Clear();
     MovesTypes.Clear();
 }
@@ -1248,12 +1305,13 @@ MoveInfo::MoveInfo(MotionType* motion, const ParamEntry& entry)
     RStringB file = read(MoveConfigField::file);
     if (file.GetLength() > 0)
     {
+        auto& animations = ManAnimations();
         AnimationRTName name;
-        name.name = GetAnimationName(file);
+        name.name = animations.ResolvePath(file);
         name.skeleton = motion->GetSkeleton();
 
         bool preload = read(MoveConfigField::preload);
-        _move = AnimationRTBank.New(name);
+        _move = animations.Load(name);
         if (preload)
         {
             _move->AddPreloadCount();
