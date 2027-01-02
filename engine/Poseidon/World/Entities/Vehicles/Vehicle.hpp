@@ -152,6 +152,7 @@ class VehicleTypeBank: public BankInitArray<EntityType>
 	
 	public:
 	void Preload(); // preload types, no shapes
+	void Clear();
 	int AuditEditorVisibleModels() const;
 
 	void LockAllTypes(); // disable automatic deleting types

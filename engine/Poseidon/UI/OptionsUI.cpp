@@ -1,3 +1,4 @@
+#include <Poseidon/World/Entities/Vehicles/VehicleTypeLookupScope.hpp>
 
 #include <Poseidon/UI/Options/OptionsShell.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
@@ -2234,6 +2235,7 @@ bool ContinueSaved = true;
 
 void StartRandomCutscene(RString world)
 {
+    const VehicleTypeLookupScope lookupTypes(VehicleTypes);
     if (world.GetLength() == 0)
     {
         world = GetMenuInitWorld();
