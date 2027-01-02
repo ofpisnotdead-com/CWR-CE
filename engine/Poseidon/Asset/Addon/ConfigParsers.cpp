@@ -1,5 +1,6 @@
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/Core/ModSystem.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
@@ -175,6 +176,13 @@ bool ParseStringtable(RStringB dir, void* context)
         }
     }
     return false;
+}
+
+void LoadGameStringtables()
+{
+    ParseStringtable("", nullptr);
+    ModSystem::EnumDirectories([](RStringB dir, void* context)
+                               { return dir.GetLength() == 0 || ParseStringtable(dir, context); }, nullptr);
 }
 
 bool ParseConfig(RStringB dir, void* context)

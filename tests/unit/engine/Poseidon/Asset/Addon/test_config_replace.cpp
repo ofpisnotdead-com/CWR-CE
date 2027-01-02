@@ -1,6 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Poseidon/Core/ModSystem.hpp>
+#include <Poseidon/Foundation/Platform/InitBridge.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/UI/Locale/LanguageRegistry.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
@@ -11,11 +14,7 @@
 
 namespace Poseidon
 {
-bool ParseConfig(RStringB dir, void* context);
-bool ParseResource(RStringB dir, void* context);
-bool IsConfigOverriddenByMod();
-bool IsMenuOverriddenByMod();
-void MergeBaseConfigExtra();
+extern bool g_stringtableSystemAvailable;
 } // namespace Poseidon
 
 using Poseidon::ParamEntry;
@@ -139,4 +138,42 @@ TEST_CASE("a malformed mod resource falls back to the base resource", "[config][
     CHECK_FALSE(LoadResourceModThenBase("mod"));
     CHECK_FALSE(Poseidon::IsMenuOverriddenByMod());
     CHECK(Res.FindEntry("RscDisplayLoadMission") != nullptr);
+}
+
+TEST_CASE("Game stringtables load the base once and keep mod overrides", "[config][mods][stringtable]")
+{
+    const auto root = FixtureRoot();
+    REQUIRE(std::filesystem::is_regular_file(root / "bin/stringtable.csv"));
+    REQUIRE(std::filesystem::is_regular_file(root / "mod/bin/stringtable.csv"));
+    CwdGuard cwd(root);
+
+    struct Restore
+    {
+        RStringB mods = Poseidon::ModSystem::GetModList();
+        RString language = GLanguage;
+        bool available = Poseidon::g_stringtableSystemAvailable;
+        ~Restore()
+        {
+            Poseidon::ClearStringtable();
+            Poseidon::ModSystem::SetModPath(mods);
+            GLanguage = language;
+            Poseidon::g_stringtableSystemAvailable = available;
+        }
+    } restore;
+
+    GLanguage = "English";
+    Poseidon::ModSystem::SetModPath("");
+    Poseidon::ClearStringtable();
+    auto generation = Poseidon::GetLanguageGeneration();
+    Poseidon::LoadGameStringtables();
+    CHECK(Poseidon::GetLanguageGeneration() == generation + 1);
+    CHECK(Poseidon::LocalizeString("STR_CONFIG_TEST_SHARED") == RString("Base value"));
+
+    Poseidon::ModSystem::SetModPath((root / "mod").string().c_str());
+    Poseidon::ClearStringtable();
+    generation = Poseidon::GetLanguageGeneration();
+    Poseidon::LoadGameStringtables();
+    CHECK(Poseidon::GetLanguageGeneration() == generation + 2);
+    CHECK(Poseidon::LocalizeString("STR_CONFIG_TEST_BASE") == RString("Base only"));
+    CHECK(Poseidon::LocalizeString("STR_CONFIG_TEST_SHARED") == RString("Mod value"));
 }

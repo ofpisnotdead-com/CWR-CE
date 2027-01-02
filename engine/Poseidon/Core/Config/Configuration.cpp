@@ -47,7 +47,6 @@ using Poseidon::MergeBaseResourceExtra;
 using Poseidon::ParseConfig;
 using Poseidon::ParseRemaster;
 using Poseidon::ParseResource;
-using Poseidon::ParseStringtable;
 
 // Forward declaration of GetPars (defined in ConfigurationHelpers.cpp, same namespace)
 ParamClass& GetPars();
@@ -307,8 +306,7 @@ bool ConfigurationSystem::InitializeGameConfiguration(const char* language)
     // actually provide. Older total-conversion mods often ship a partial
     // bin/stringtable.csv; loading only the mod table drops remaster UI keys.
     LOG_TRACE(Config, "  Loading stringtables from mod directories...");
-    ParseStringtable("", nullptr);
-    ModSystem::EnumDirectories(ParseStringtable, nullptr);
+    LoadGameStringtables();
 
     // Initialize modules (must be after stringtable, before config)
     LOG_TRACE(Config, "  Initializing modules...");
