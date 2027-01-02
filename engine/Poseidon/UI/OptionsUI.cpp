@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Vehicles/VehicleTypeLookupScope.hpp>
+#include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 
 #include <Poseidon/UI/Options/OptionsShell.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
@@ -17,6 +18,7 @@
 #include <Poseidon/Core/Progress.hpp>
 
 #include <Poseidon/IO/Serialization/ParamArchive.hpp>
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/IO/FileServer.hpp>
 #include <Poseidon/Core/SaveVersion.hpp>
 
@@ -2235,7 +2237,9 @@ bool ContinueSaved = true;
 
 void StartRandomCutscene(RString world)
 {
+    SCOPED_PERF_TIMER(World, "Build menu intro");
     const VehicleTypeLookupScope lookupTypes(VehicleTypes);
+    const ParamLookupScope lookup(Pars);
     if (world.GetLength() == 0)
     {
         world = GetMenuInitWorld();
