@@ -290,6 +290,7 @@ void StringTableDynamic::Load(const char* filename, std::set<std::string>& appli
     Poseidon::Codepage columnCp = Poseidon::Codepage::CP1252;
     Poseidon::Codepage englishColumnCp = Poseidon::Codepage::CP1252;
     std::set<std::string> seenNames;
+    std::vector<std::string> row;
     while (true)
     {
         if (f.eof())
@@ -297,7 +298,6 @@ void StringTableDynamic::Load(const char* filename, std::set<std::string>& appli
             return;
         }
 
-        std::vector<std::string> row;
         if (!Poseidon::Asset::Formats::CsvReadRow(f, row))
         {
             return;
@@ -337,7 +337,6 @@ void StringTableDynamic::Load(const char* filename, std::set<std::string>& appli
 
     while (!f.eof())
     {
-        std::vector<std::string> row;
         if (!Poseidon::Asset::Formats::CsvReadRow(f, row) || row.empty())
         {
             continue;
