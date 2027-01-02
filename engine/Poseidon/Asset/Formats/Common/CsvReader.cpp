@@ -1,6 +1,7 @@
 #include <Poseidon/Asset/Formats/Common/CsvReader.hpp>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <utility>
 
 namespace Poseidon::Asset::Formats
@@ -8,57 +9,57 @@ namespace Poseidon::Asset::Formats
 
 std::string CsvReadCell(QIStream& stream)
 {
-    // Skip leading spaces (but not CR/LF or comma)
-    int c = stream.get();
-    while (c != EOF && c != '\r' && c != '\n' && c != ',' && isspace(c))
-        c = stream.get();
-
-    // Empty cell or end of line — leave delimiter in stream
-    if (c == EOF || c == '\r' || c == '\n' || c == ',')
+    if (stream.rest() <= 0)
     {
-        if (c != EOF)
-            stream.unget();
+        stream.get();
         return {};
     }
 
-    std::string result;
+    const char* source = stream.act();
+    const char* limit = source + stream.rest();
+    const auto isDelimiter = [](char ch) { return ch == ',' || ch == '\r' || ch == '\n'; };
+    const char* start = source;
+    while (start != limit && !isDelimiter(*start) && std::isspace(static_cast<unsigned char>(*start)))
+        ++start;
 
-    if (c == '"')
+    const bool quoted = start != limit && *start == '"';
+    start += quoted;
+    const char* end = start;
+    std::string result;
+    if (quoted)
     {
-        // Quoted field: "" inside quotes is an escaped quote
-        while (true)
+        for (;;)
         {
-            c = stream.get();
-            if (c == EOF)
-                break;
-            if (c == '"')
+            const auto* close = static_cast<const char*>(std::memchr(start, '"', limit - start));
+            if (!close || close + 1 == limit || close[1] != '"')
             {
-                int next = stream.get();
-                if (next == '"')
-                {
-                    result += '"';
-                    continue;
-                }
-                // End of quoted field — leave delimiter in stream
-                if (next != EOF)
-                    stream.unget();
+                end = close ? close : limit;
                 break;
             }
-            result += static_cast<char>(c);
+            result.append(start, static_cast<size_t>(close + 1 - start));
+            start = close + 2;
         }
     }
     else
     {
-        // Unquoted field: read until comma or EOL, leave delimiter in stream
-        while (c != EOF && c != ',' && c != '\r' && c != '\n')
-        {
-            result += static_cast<char>(c);
-            c = stream.get();
-        }
-        if (c != EOF)
-            stream.unget();
+        while (end != limit && !isDelimiter(*end))
+            ++end;
     }
 
+    const char* after = end + (quoted && end != limit);
+    const int consumed = static_cast<int>(after - source);
+    if (stream.fail())
+    {
+        for (int i = 0; i < consumed; ++i)
+            stream.get();
+    }
+    else
+    {
+        stream.seekg(consumed, QIOS::cur);
+    }
+    if (after == limit)
+        stream.get();
+    result.append(start, static_cast<size_t>(end - start));
     return result;
 }
 
