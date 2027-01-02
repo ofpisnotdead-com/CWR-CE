@@ -1113,6 +1113,7 @@ MovesType::MovesType(const MovesTypeName& name)
 
     LODShapeWithShadow* shape = _name.shape;
     _weights = WeigthBank.New(wname);
+    int preparedBoneCount = -1;
     for (int i = 0; i < _moves.Size(); i++)
     {
         MoveId id = MoveId(i);
@@ -1136,7 +1137,13 @@ MovesType::MovesType(const MovesTypeName& name)
         AnimationRT* anim = moveI;
         if (anim)
         {
-            _name.motionType->GetSkeleton()->Prepare(shape, GetWeights());
+            auto* skeleton = _name.motionType->GetSkeleton();
+            const int boneCount = skeleton->NBones();
+            if (preparedBoneCount != boneCount)
+            {
+                skeleton->Prepare(shape, GetWeights());
+                preparedBoneCount = boneCount;
+            }
             anim->SetLooped((*entry) >> "looped");
         }
     }

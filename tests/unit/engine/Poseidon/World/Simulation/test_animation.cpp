@@ -80,3 +80,34 @@ TEST_CASE("A fifth weaker bone leaves the four stored bones", "[simulation][rtAn
     REQUIRE(weights[0].Size() == 4);
     CHECK(BonesOfVertex(weights) == std::set<int>{0, 1, 2, 3});
 }
+
+TEST_CASE("Indexed skeleton selections use the first case-insensitive match", "[simulation][rtAnimation][weights]")
+{
+    using namespace Poseidon;
+    Skeleton skeleton;
+    skeleton.NewBone("BONE");
+    for (int i = 1; i < 16; ++i)
+        skeleton.NewBone(("UnusedBone" + std::to_string(i)).c_str());
+
+    Ref<Shape> shape = new Shape;
+    shape->Init(2);
+    const SelInfo first(0, 255);
+    const SelInfo second(1, 255);
+    shape->AddNamedSel(NamedSelection("bone", &first, 1, nullptr, 0));
+    shape->AddNamedSel(NamedSelection("Bone", &second, 1, nullptr, 0));
+    for (int i = 2; i < 32; ++i)
+        shape->AddNamedSel(NamedSelection(("UnusedSelection" + std::to_string(i)).c_str(), &second, 1, nullptr, 0));
+
+    LODShape lods;
+    lods.AddShape(shape, 0);
+    REQUIRE(shape->NNamedSel() == 32);
+    REQUIRE(skeleton.NBones() == 16);
+    REQUIRE(shape->FindNamedSel("BONE") == 0);
+
+    WeightInfo weights;
+    skeleton.Prepare(&lods, weights);
+    REQUIRE(weights[0][0].Size() == 1);
+    CHECK(weights[0][0][0].GetSel() == 0);
+    CHECK(weights[0][0][0].GetWeight() == 1.0f);
+    CHECK(weights[0][1].Size() == 0);
+}
