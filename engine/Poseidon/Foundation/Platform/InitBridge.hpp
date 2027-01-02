@@ -22,6 +22,7 @@ void SetMemorySystemReady(bool ready);
 namespace Poseidon
 {
 bool ParseStringtable(RStringB dir, void* context);
+void LoadGameStringtables();
 bool ParseConfig(RStringB dir, void* context);
 bool ParseRemaster(RStringB dir, void* context);
 bool ParseResource(RStringB dir, void* context);
