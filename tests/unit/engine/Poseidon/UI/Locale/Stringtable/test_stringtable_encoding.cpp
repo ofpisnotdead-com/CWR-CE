@@ -361,6 +361,8 @@ TEST_CASE("Stringtable encoding - sibling shards merge in deterministic order", 
     Poseidon::LoadStringtable("global", FixturePath("stringtable_shards.csv").c_str(), 0, true);
 
     REQUIRE(std::string(Poseidon::LocalizeString("STR_BASE_ONLY").Data()) == "Base");
+    REQUIRE(std::string(Poseidon::LocalizeString("STR_ROW_ORDER").Data()) == "First row");
+    CHECK(Poseidon::RegisterString("str_row_order") == -1);
     REQUIRE(std::string(Poseidon::LocalizeString("STR_LEGACY_ONLY").Data()) == "Legacy \xC2\xA9");
     REQUIRE(std::string(Poseidon::LocalizeString("STR_PAIR_SOURCE").Data()) == "utf8 pair \xC2\xA9");
     REQUIRE(std::string(Poseidon::LocalizeString("STR_UTF8_ONLY").Data()) == "Modern ✓");

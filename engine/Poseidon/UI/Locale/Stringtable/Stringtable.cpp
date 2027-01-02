@@ -20,7 +20,7 @@ using Poseidon::QIFStreamB;
 #include <ctype.h>
 #include <cstring>
 #include <map>
-#include <set>
+#include <unordered_set>
 #include <vector>
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
@@ -67,8 +67,8 @@ class StringTableDynamic : public StringTableMap
 
   public:
     void Init();
-    void Add(RString name, RString value, bool fromUtf8, std::set<std::string>& appliedInBatch);
-    void Load(const char* filename, std::set<std::string>& appliedInBatch);
+    void Add(RString name, RString value, bool fromUtf8, std::unordered_set<std::string>& appliedInBatch);
+    void Load(const char* filename, std::unordered_set<std::string>& appliedInBatch);
 };
 
 void StringTableDynamic::Init()
@@ -76,7 +76,8 @@ void StringTableDynamic::Init()
     base::Clear();
 }
 
-void StringTableDynamic::Add(RString name, RString value, bool fromUtf8, std::set<std::string>& appliedInBatch)
+void StringTableDynamic::Add(RString name, RString value, bool fromUtf8,
+                             std::unordered_set<std::string>& appliedInBatch)
 {
     const StringTableItem& check = Get(name);
     if (!IsNull(check))
@@ -278,7 +279,7 @@ static void MergeSurplusLegacyCsvCells(std::vector<std::string>& row, int expect
     row.erase(row.begin() + mergeColumn + 1, row.begin() + mergeColumn + cellsToMerge);
 }
 
-void StringTableDynamic::Load(const char* filename, std::set<std::string>& appliedInBatch)
+void StringTableDynamic::Load(const char* filename, std::unordered_set<std::string>& appliedInBatch)
 {
     QIFStreamB f;
     f.AutoOpen(filename);
@@ -289,7 +290,7 @@ void StringTableDynamic::Load(const char* filename, std::set<std::string>& appli
     int legacyCommaColumn = -1;
     Poseidon::Codepage columnCp = Poseidon::Codepage::CP1252;
     Poseidon::Codepage englishColumnCp = Poseidon::Codepage::CP1252;
-    std::set<std::string> seenNames;
+    std::unordered_set<std::string> seenNames;
     std::vector<std::string> row;
     while (true)
     {
@@ -351,13 +352,11 @@ void StringTableDynamic::Load(const char* filename, std::set<std::string>& appli
         {
             continue;
         }
-        const std::string nameLower = LowerAscii(name);
-        if (seenNames.find(nameLower) != seenNames.end())
+        if (!seenNames.insert(LowerAscii(name)).second)
         {
             RptF("Item %s listed twice in %s", name.c_str(), filename);
             continue;
         }
-        seenNames.insert(nameLower);
 
         // column is 0-based index into value columns (row[1], row[2], ...)
         int valueIdx = column + 1;
@@ -450,7 +449,7 @@ void StringTable::Load(RString type, RString filename, float priority, bool init
     }
 
     const std::vector<std::string> files = ResolveStringtableLoadList(filename);
-    std::set<std::string> appliedInBatch;
+    std::unordered_set<std::string> appliedInBatch;
     for (const std::string& file : files)
     {
         table->Load(file.c_str(), appliedInBatch);
