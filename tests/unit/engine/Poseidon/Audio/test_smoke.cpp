@@ -73,6 +73,33 @@ TEST_CASE("AudioFactory: registered backends are ordered by preference", "[Audio
     CHECK(backends[2].priority == -1);
 }
 
+TEST_CASE("AudioFactory: registered names leave availability probes idle", "[Audio][factory][registry]")
+{
+    static int availabilityChecks = 0;
+    static const bool registered = AudioFactory::Register(AudioBackendDescriptor{
+        "names-only-test",
+        "Names-only test backend",
+        -100,
+        nullptr,
+        []()
+        {
+            ++availabilityChecks;
+            return false;
+        },
+    });
+    REQUIRE(registered);
+
+    availabilityChecks = 0;
+    const auto registeredCodes = AudioFactory::DescribeRegisteredCodes();
+    CHECK(registeredCodes.find("names-only-test") != std::string::npos);
+    CHECK(availabilityChecks == 0);
+
+    availabilityChecks = 0;
+    const auto availableCodes = AudioFactory::DescribeAvailableCodes();
+    CHECK(availableCodes.find("names-only-test") == std::string::npos);
+    CHECK(availabilityChecks == 1);
+}
+
 TEST_CASE("AudioFactory: unknown backend is reported", "[Audio][factory][registry]")
 {
     const AudioCreateResult created = AudioFactory::Create("missing-backend", false);
