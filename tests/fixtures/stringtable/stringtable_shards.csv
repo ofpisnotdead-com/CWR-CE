@@ -1,3 +1,5 @@
 "LANGUAGE","English","Czech","Russian"
 "STR_BASE_ONLY","Base","Z·klad","¡‡Á‡"
 "STR_OVERRIDE_CHAIN","base","zaklad","·‡Á‡"
+"STR_ROW_ORDER","First row","",""
+"str_row_order","Duplicate row","",""
