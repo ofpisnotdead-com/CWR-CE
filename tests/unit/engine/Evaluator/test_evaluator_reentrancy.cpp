@@ -225,4 +225,27 @@ TEST_CASE("Evaluator reentrancy - error state is independent across nesting", "[
     REQUIRE((float)result == Catch::Approx(30.0f));
 }
 
+// ============================================================================
+// Test 6: Several pending operands survive a nested call
+// ============================================================================
+//
+// `1 + (2 * (3 + tri_reentrant_passthrough 4 * 5) - 1)`
+// = 1 + (2 * 23 - 1) = 46
+//
+// The outer stack holds several values and operators when the nested
+// Evaluate runs, and all of them have to be restored.
+
+TEST_CASE("Evaluator reentrancy - several pending operands", "[evaluator][reentrancy]")
+{
+    EvaluatorFixture fixture;
+    RegisterReentrantOps();
+    s_reentrantCalls = 0;
+
+    GameValue result = GGameState.Evaluate("1 + (2 * (3 + tri_reentrant_passthrough 4 * 5) - 1)");
+
+    REQUIRE(s_reentrantCalls == 1);
+    REQUIRE(result.GetType() & GameScalar);
+    REQUIRE((float)result == Catch::Approx(46.0f));
+}
+
 #pragma clang diagnostic pop

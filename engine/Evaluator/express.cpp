@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
+#include <Poseidon/Foundation/Containers/SmallArray.hpp>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
@@ -1502,7 +1503,6 @@ void GameState::CleanStack() const
 // overwrites the outer parser stack, and the stale off-array Refs left
 // behind crash in Ref::Release.  Snapshotting at this level — below the
 // public entry points — makes every caller of Vyhod reentrancy-safe.
-// Stack snapshot is ~16 KB; restore is one memcpy each on exit.
 struct VyhodFrameGuard
 {
     GameEvaluator& e;
@@ -1524,10 +1524,13 @@ struct VyhodFrameGuard
     // SP are scratch space the next caller is welcome to use.  Saving
     // just the live prefix keeps the cost proportional to actual
     // nesting depth (typical < 10, capped at SL=256).
-    GameValue savedStack[SL];
-    RString savedOperStack[SL];
+    VerySmallArray<GameValue, SL * sizeof(GameValue) + sizeof(int)> savedStack;
+    VerySmallArray<RString, SL * sizeof(RString) + sizeof(int)> savedOperStack;
     int savedUB[SL];
     int savedPriorStack[SL];
+
+    VyhodFrameGuard(const VyhodFrameGuard&) = delete;
+    VyhodFrameGuard& operator=(const VyhodFrameGuard&) = delete;
 
     explicit VyhodFrameGuard(GameEvaluator& ev)
         : e(ev), savedSP(ev.SP), savedParPrior(ev._parPrior), savedListPrior(ev._listPrior), savedPos(ev._pos),
@@ -1535,8 +1538,8 @@ struct VyhodFrameGuard
     {
         for (int i = 0; i < savedSP; ++i)
         {
-            savedStack[i] = e._stack[i];
-            savedOperStack[i] = e._operStack[i];
+            savedStack.Add(e._stack[i]);
+            savedOperStack.Add(e._operStack[i]);
             savedUB[i] = e.UB[i];
             savedPriorStack[i] = e._priorStack[i];
         }
