@@ -40,6 +40,44 @@ TEST_CASE("Vehicle type lookup preserves the first matching type and sees append
     CHECK(bank.New("anothertype") == third);
 }
 
+TEST_CASE("Vehicle view lookup reuses inherited literals and preserves text fallback", "[Vehicles][TypeBank]")
+{
+    using namespace Poseidon;
+    constexpr std::string_view data = R"(
+        class Base {
+            initAngleY = 2; minAngleY = -45; maxAngleY = 45;
+            initAngleX = -2; minAngleX = -30; maxAngleX = 25;
+            initFov = 0.75; minFov = 1.0; maxFov = 0.5;
+        };
+        class Derived : Base { initAngleY = 15; };
+        class TextValue : Base { initFov = "1.25"; };
+    )";
+    auto params = ParamFile::PrepareTyped("vehicle-view.cpp", data);
+    auto foreign = ParamFile::PrepareTyped("foreign-view.cpp", data);
+    REQUIRE(params.NotNull());
+    REQUIRE(foreign.NotNull());
+
+    VehicleTypeBank bank;
+    const VehicleTypeLookupScope lookup(bank, params);
+    const auto& derived = (*params) >> "Derived";
+    const auto* cached = VehicleTypeLookupScope::FindView(derived);
+    REQUIRE(cached != nullptr);
+    CHECK(VehicleTypeLookupScope::FindView(derived) == cached);
+    CHECK(VehicleTypeLookupScope::FindView((*foreign) >> "Derived") == nullptr);
+    CHECK(cached->_initAngleY == 15);
+    CHECK(cached->_minAngleX == -30);
+    CHECK(cached->_minFov == 0.75f);
+    CHECK(cached->_maxFov == 0.75f);
+
+    const auto& text = (*params) >> "TextValue";
+    REQUIRE((text >> "initFov").IsTextValue());
+    CHECK(VehicleTypeLookupScope::FindView(text) == nullptr);
+    ViewPars regular;
+    regular.Load(text);
+    CHECK(regular._initFov == 1.25f);
+    CHECK(regular._maxFov == 1.25f);
+}
+
 TEST_CASE("Vehicle type reads optional roadway support once", "[Vehicles][TypeBank]")
 {
     using namespace Poseidon;

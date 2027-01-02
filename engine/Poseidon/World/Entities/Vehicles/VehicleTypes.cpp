@@ -1,6 +1,7 @@
 #include <Poseidon/World/Entities/Vehicles/VehicleTypeLookupScope.hpp>
 #include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 #include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
+#include <cmath>
 #include <unordered_map>
 #include <Poseidon/Core/Application.hpp>
 
@@ -44,22 +45,45 @@ struct IndexedTypeName
     int index;
 };
 
+struct ViewField
+{
+    const char* name;
+    float ViewPars::* member;
+};
+
+constexpr ViewField ViewFields[] = {
+    {"initAngleY", &ViewPars::_initAngleY}, {"minAngleY", &ViewPars::_minAngleY}, {"maxAngleY", &ViewPars::_maxAngleY},
+    {"initAngleX", &ViewPars::_initAngleX}, {"minAngleX", &ViewPars::_minAngleX}, {"maxAngleX", &ViewPars::_maxAngleX},
+    {"initFov", &ViewPars::_initFov},       {"minFov", &ViewPars::_minFov},       {"maxFov", &ViewPars::_maxFov},
+};
+
+void ClampViewFov(ViewPars& view)
+{
+    saturateMax(view._maxFov, view._initFov);
+    saturateMin(view._minFov, view._initFov);
+}
+
 } // namespace
 
 struct VehicleTypeLookupScope::Index
 {
     const VehicleTypeBank& bank;
+    const ParamFile* config;
     std::unordered_map<const char*, IndexedTypeName, HashTypeName, EqualTypeName> names;
+    std::unordered_map<const ParamEntry*, ViewPars> views;
     int indexed = 0;
     Index* previous;
 
-    Index(const VehicleTypeBank& owner, Index* prior) : bank(owner), previous(prior) {}
+    Index(const VehicleTypeBank& owner, const ParamFile* source, Index* prior)
+        : bank(owner), config(source), previous(prior)
+    {
+    }
 };
 
 thread_local VehicleTypeLookupScope::Index* VehicleTypeLookupScope::_current;
 
-VehicleTypeLookupScope::VehicleTypeLookupScope(const VehicleTypeBank& bank)
-    : _index(std::make_unique<Index>(bank, _current))
+VehicleTypeLookupScope::VehicleTypeLookupScope(const VehicleTypeBank& bank, const ParamFile* config)
+    : _index(std::make_unique<Index>(bank, config, _current))
 {
     _current = _index.get();
 }
@@ -67,6 +91,63 @@ VehicleTypeLookupScope::VehicleTypeLookupScope(const VehicleTypeBank& bank)
 VehicleTypeLookupScope::~VehicleTypeLookupScope()
 {
     _current = _index->previous;
+}
+
+const ViewPars* VehicleTypeLookupScope::FindView(const ParamEntry& entry)
+{
+    auto* index = _current;
+    const auto* cls = index && index->config ? entry.GetClassInterface() : nullptr;
+    if (!cls || cls->GetFile() != index->config)
+    {
+        return nullptr;
+    }
+
+    const auto found = index->views.find(cls);
+    if (found != index->views.end())
+    {
+        return &found->second;
+    }
+
+    ViewPars view;
+    for (const auto& field : ViewFields)
+    {
+        const auto* value = cls->FindEntry(field.name);
+        if (!value || (!value->IsIntValue() && !value->IsFloatValue()))
+        {
+            return nullptr;
+        }
+        if (value->IsIntValue())
+        {
+            constexpr int exactFloatLimit = 1 << 24;
+            const int integer = value->GetInt();
+            if (integer < -exactFloatLimit || integer > exactFloatLimit)
+            {
+                return nullptr;
+            }
+        }
+        const float scalar = *value;
+        if (!std::isfinite(scalar))
+        {
+            return nullptr;
+        }
+        view.*field.member = scalar;
+    }
+    ClampViewFov(view);
+    return &index->views.emplace(cls, view).first->second;
+}
+
+void ViewPars::Load(const ParamEntry& cfg)
+{
+    if (const auto* prepared = VehicleTypeLookupScope::FindView(cfg))
+    {
+        *this = *prepared;
+        return;
+    }
+    for (const auto& field : ViewFields)
+    {
+        this->*field.member = cfg >> field.name;
+    }
+    ClampViewFov(*this);
 }
 
 VehicleTypeBank::VehicleTypeBank() {}
@@ -84,6 +165,7 @@ void VehicleTypeBank::Clear()
         {
             lookup->indexed = 0;
             lookup->names.clear();
+            lookup->views.clear();
         }
     }
     BankInitArray<EntityType>::Clear();
@@ -243,7 +325,7 @@ void VehicleTypeBank::Preload()
     SCOPED_PERF_TIMER(World, "Preload entity types");
     {
         const ParamLookupScope lookup(Pars);
-        const VehicleTypeLookupScope lookupTypes(*this);
+        const VehicleTypeLookupScope lookupTypes(*this, &Pars);
         static const char* names[] = {"CfgVehicles", "CfgAmmo", "CfgNonAIVehicles"};
         [[clang::no_destroy]] static const RStringB vehicleClass("vehicleClass");
         for (int n = 0; n < sizeof(names) / sizeof(*names); n++)

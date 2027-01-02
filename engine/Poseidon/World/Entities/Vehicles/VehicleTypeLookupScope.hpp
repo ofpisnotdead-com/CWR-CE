@@ -5,6 +5,9 @@
 namespace Poseidon
 {
 class VehicleTypeBank;
+class ParamEntry;
+class ParamFile;
+struct ViewPars;
 
 class VehicleTypeLookupScope
 {
@@ -16,7 +19,9 @@ class VehicleTypeLookupScope
     std::unique_ptr<Index> _index;
 
   public:
-    explicit VehicleTypeLookupScope(const VehicleTypeBank& bank);
+    explicit VehicleTypeLookupScope(const VehicleTypeBank& bank, const ParamFile* config = nullptr);
     ~VehicleTypeLookupScope();
+
+    static const ViewPars* FindView(const ParamEntry& entry);
 };
 } // namespace Poseidon
