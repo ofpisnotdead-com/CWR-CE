@@ -1,4 +1,5 @@
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/Core/TaskPool.hpp>
 #include <Poseidon/World/Simulation/Animation/RtAnimation.hpp>
 #include <Poseidon/Asset/Formats/RTM/RTMReader.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
@@ -755,9 +756,12 @@ void Skeleton::Prepare(LODShape* lShape, WeightInfo& weights)
     for (int i = 0; i < NBones(); ++i)
         bones.push_back(GetBone(i));
 
+    std::size_t selectionCount = 0;
     for (int level = 0; level < lShape->NLevels(); ++level)
     {
         auto* shape = lShape->Level(level);
+        if (shape)
+            selectionCount += shape->NNamedSel();
         levels.push_back(shape);
     }
 
@@ -799,7 +803,11 @@ void Skeleton::Prepare(LODShape* lShape, WeightInfo& weights)
         }
     };
     const auto count = static_cast<uint32_t>(levels.size());
-    prepare(0, count);
+    if (auto* pool = GetGlobalTaskPool();
+        pool && pool->ThreadCount() > 1 && count >= 4 && selectionCount * bones.size() >= 32768)
+        pool->ParallelFor(count, prepare);
+    else
+        prepare(0, count);
 }
 
 void AnimationRT::Prepare(LODShape* lShape, Skeleton* skelet, WeightInfo& weights, bool looped)

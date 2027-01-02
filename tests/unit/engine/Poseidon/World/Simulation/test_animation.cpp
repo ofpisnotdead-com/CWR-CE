@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <Poseidon/Core/TaskPool.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
 #include <Poseidon/World/Simulation/Animation/RtAnimation.hpp>
 
@@ -79,6 +80,60 @@ TEST_CASE("A fifth weaker bone leaves the four stored bones", "[simulation][rtAn
 
     REQUIRE(weights[0].Size() == 4);
     CHECK(BonesOfVertex(weights) == std::set<int>{0, 1, 2, 3});
+}
+
+TEST_CASE("Repeating skeleton preparation preserves the one-thread weights", "[simulation][rtAnimation][weights]")
+{
+    using namespace Poseidon;
+
+    Skeleton skeleton;
+    for (int bone = 0; bone < 96; ++bone)
+        skeleton.NewBone(("Bone" + std::to_string(bone)).c_str());
+
+    LODShape lods;
+    for (int level = 0; level < 4; ++level)
+    {
+        Ref<Shape> shape = new Shape;
+        shape->Init(4);
+        for (int bone = 0; bone < 96; ++bone)
+        {
+            const auto weight = static_cast<unsigned char>(20 + (bone + 11 * level) * 13 % 235);
+            const SelInfo point((bone + level) % 4, weight);
+            const std::string name = "bone" + std::to_string(bone);
+            shape->AddNamedSel(NamedSelection(name.c_str(), &point, 1, nullptr, 0));
+        }
+        lods.AddShape(shape, static_cast<float>(level));
+    }
+
+    WeightInfo serial;
+    REQUIRE(GetGlobalTaskPool() == nullptr);
+    skeleton.Prepare(&lods, serial);
+
+    struct TaskPoolReset
+    {
+        ~TaskPoolReset() { ShutdownGlobalTaskPool(); }
+    } reset;
+    InitGlobalTaskPool(4);
+    REQUIRE(GetGlobalTaskPool()->ThreadCount() == 4);
+    REQUIRE(lods.NLevels() == 4);
+    REQUIRE(lods.Level(0)->NNamedSel() == 96);
+
+    WeightInfo parallel;
+    skeleton.Prepare(&lods, parallel);
+    skeleton.Prepare(&lods, parallel);
+    for (int level = 0; level < lods.NLevels(); ++level)
+        for (int point = 0; point < lods.Level(level)->NPos(); ++point)
+        {
+            const auto& expected = serial[level][point];
+            const auto& actual = parallel[level][point];
+            REQUIRE(expected.Size() == 4);
+            REQUIRE(actual.Size() == expected.Size());
+            for (int slot = 0; slot < actual.Size(); ++slot)
+            {
+                CHECK(actual[slot].GetSel() == expected[slot].GetSel());
+                CHECK(actual[slot].GetWeight() == expected[slot].GetWeight());
+            }
+        }
 }
 
 TEST_CASE("Indexed skeleton selections use the first case-insensitive match", "[simulation][rtAnimation][weights]")
