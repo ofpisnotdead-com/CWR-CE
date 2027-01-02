@@ -18,6 +18,16 @@ void DynEnumCS::Clear()
     _names.Clear();
 }
 
+void DynEnumCS::Reserve(int count)
+{
+    const int buckets = (count / 4) | 1;
+    if (count > 64 && buckets > _values.NTables())
+    {
+        _values.Rebuild(buckets);
+    }
+    _names.Reserve(count, count);
+}
+
 void DynEnumCS::Close()
 {
     _names.Add(Foundation::EnumName());
@@ -94,19 +104,35 @@ const RStringB& DynEnumCS::GetName(int value) const
     return _names[value].name;
 }
 
+static void CopyLowerName(char (&lower)[256], const char* name)
+{
+    if (name)
+    {
+        size_t length = 0;
+        for (; length < sizeof(lower) - 1 && name[length]; ++length)
+        {
+            lower[length] = name[length];
+        }
+        lower[length] = '\0';
+    }
+    else
+    {
+        snprintf(lower, sizeof(lower), "%s", name);
+    }
+    strlwr(lower);
+}
+
 int DynEnum::GetValue(const char* name) const
 {
     char lowName[256];
-    snprintf(lowName, sizeof(lowName), "%s", (const char*)name);
-    strlwr(lowName);
+    CopyLowerName(lowName, name);
     return FindValueString(lowName);
 }
 
 int DynEnum::AddValue(const char* name)
 {
     char lowName[256];
-    snprintf(lowName, sizeof(lowName), "%s", (const char*)name);
-    strlwr(lowName);
+    CopyLowerName(lowName, name);
     int index = FindValueString(lowName);
     if (index >= 0)
     {
