@@ -21,10 +21,14 @@ class GL33UniformRingCursor
 
     // The slot for the next block of `size` bytes; `orphan` asks the caller to
     // discard the buffer's storage before writing, which restarts at offset 0.
-    Slot Next(int size)
+    Slot Next(int size) { return Next(size, size); }
+
+    // The same for a block bound with `boundSize` bytes of which only the first
+    // `size` are written: the whole bound range fits in the buffer.
+    Slot Next(int size, int boundSize)
     {
         int offset = (_used + _alignment - 1) / _alignment * _alignment;
-        const bool orphan = _fresh || offset + size > _capacity;
+        const bool orphan = _fresh || offset + boundSize > _capacity;
         if (orphan)
             offset = 0;
         _fresh = false;

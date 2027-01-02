@@ -108,7 +108,7 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 static float s_vsShadow[284] = {}; // 71 vec4 slots through SlotLandGrid
 static float s_psShadow[108] = {}; // 27 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd
 
-// VSConstants (binding 0) and PSConstants (binding 1) stream through rings:
+// VSConstants (binding 0), PSConstants (binding 1) and WorldInstances (binding 2) stream through rings:
 // each changed block is appended and bound by range, never overwritten.
 static constexpr int kUniformRingSize = 1 << 20;
 static GLuint s_vsUBO = 0;
@@ -116,8 +116,13 @@ static GLuint s_worldUBO = 0;
 static GLuint s_psUBO = 0;
 static Poseidon::GL33UniformRingCursor s_vsRing(kUniformRingSize, 256);
 static Poseidon::GL33UniformRingCursor s_psRing(kUniformRingSize, 256);
+static Poseidon::GL33UniformRingCursor s_worldRing(kUniformRingSize, 256);
 
-// Cached copy of s_worldUBO slot 0, used to dedupe matrix uploads
+// WorldInstances holds 256 mat4 = 16 KB, the GL 3.3 minimum guaranteed UBO size
+static constexpr int kMaxWorldInstances = 256;
+static constexpr int kWorldMatrixSize = 64;
+
+// Cached copy of the matrix in slot 0 of the bound WorldInstances block, used to dedupe matrix uploads
 static float s_worldSlot0[16] = {};
 static bool s_worldSlot0Valid = false;
 static Poseidon::GL33UploadSnapshot<sizeof(s_vsShadow)> s_vsUploadSnapshot;
@@ -130,15 +135,30 @@ static int UniformOffsetAlignment()
     return alignment > 0 ? alignment : 256;
 }
 
+// Writes `size` bytes and binds `boundSize`, which must cover the whole block declared in the shader.
 static void PushUniformBlock(GLuint buffer, Poseidon::GL33UniformRingCursor& ring, GLuint binding, const void* data,
-                             int size)
+                             int size, int boundSize)
 {
-    const Poseidon::GL33UniformRingCursor::Slot slot = ring.Next(size);
+    const Poseidon::GL33UniformRingCursor::Slot slot = ring.Next(size, boundSize);
     GL33Bind::UniformBuffer(buffer);
     if (slot.orphan)
         glBufferData(GL_UNIFORM_BUFFER, kUniformRingSize, nullptr, GL_STREAM_DRAW);
     glBufferSubData(GL_UNIFORM_BUFFER, slot.offset, size, data);
-    glBindBufferRange(GL_UNIFORM_BUFFER, binding, buffer, slot.offset, size);
+    glBindBufferRange(GL_UNIFORM_BUFFER, binding, buffer, slot.offset, boundSize);
+}
+
+static void PushUniformBlock(GLuint buffer, Poseidon::GL33UniformRingCursor& ring, GLuint binding, const void* data,
+                             int size)
+{
+    PushUniformBlock(buffer, ring, binding, data, size, size);
+}
+
+static void PushWorldMatrices(const float* matrices, int count)
+{
+    PushUniformBlock(s_worldUBO, s_worldRing, 2, matrices, count * kWorldMatrixSize,
+                     kMaxWorldInstances * kWorldMatrixSize);
+    memcpy(s_worldSlot0, matrices, kWorldMatrixSize);
+    s_worldSlot0Valid = true;
 }
 
 // LightIndices UBO (binding 3): light indices packed as bytes (.x = 0..3, .y = 4..7) and a count in .z
@@ -213,14 +233,12 @@ void EngineGL33::InitVertexShaders()
     s_vsUploadSnapshot.Invalidate();
     FlushVSConstants();
 
-    // WorldInstances array UBO (binding 2) — 256 mat4 = 16 KB, the GL 3.3
-    // minimum guaranteed UBO size. Slot 0 = the classic per-draw world
+    // WorldInstances array UBO (binding 2). Slot 0 = the classic per-draw world
     // matrix; instanced batches fill 0..N-1.
     glGenBuffers(1, &s_worldUBO);
-    glBindBuffer(GL_UNIFORM_BUFFER, s_worldUBO);
-    glBufferData(GL_UNIFORM_BUFFER, 256 * 64, nullptr, GL_DYNAMIC_DRAW);
-    glBindBufferBase(GL_UNIFORM_BUFFER, 2, s_worldUBO);
-    s_worldSlot0Valid = false;
+    s_worldRing = Poseidon::GL33UniformRingCursor(kUniformRingSize, UniformOffsetAlignment());
+    static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    PushWorldMatrices(identity, 1);
 
     // LightIndices array UBO (binding 3)
     glGenBuffers(1, &s_lightIndicesUBO);
@@ -547,16 +565,9 @@ void EngineGL33::UploadWorldInstances(const float* matrices, int count)
 {
     if (!s_worldUBO || count <= 0)
         return;
-    if (count > 256)
-        count = 256;
-    GL33Bind::UniformBuffer(s_worldUBO);
-#ifdef __APPLE__
-    glBufferData(GL_UNIFORM_BUFFER, 256 * 64, nullptr, GL_STREAM_DRAW);
-#endif
-    glBufferSubData(GL_UNIFORM_BUFFER, 0, count * 64, matrices);
-    // Record slot 0 so the head's per-draw upload dedupes.
-    memcpy(s_worldSlot0, matrices, 64);
-    s_worldSlot0Valid = true;
+    if (count > kMaxWorldInstances)
+        count = kMaxWorldInstances;
+    PushWorldMatrices(matrices, count);
 }
 
 void EngineGL33::UploadVSWorldMatrix(const float worldMatrix[16])
@@ -571,13 +582,7 @@ void EngineGL33::UploadVSWorldMatrix(const float worldMatrix[16])
         {
             return;
         }
-        memcpy(s_worldSlot0, worldMatrix, 64);
-        s_worldSlot0Valid = true;
-        GL33Bind::UniformBuffer(s_worldUBO);
-#ifdef __APPLE__
-        glBufferData(GL_UNIFORM_BUFFER, 256 * 64, nullptr, GL_STREAM_DRAW);
-#endif
-        glBufferSubData(GL_UNIFORM_BUFFER, 0, 64, worldMatrix);
+        PushWorldMatrices(worldMatrix, 1);
         return;
     }
     FlushVSConstants();

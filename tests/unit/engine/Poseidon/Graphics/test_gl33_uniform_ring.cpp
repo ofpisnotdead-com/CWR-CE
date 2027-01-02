@@ -33,3 +33,27 @@ TEST_CASE("Uniform ring orphans the buffer when the next slot does not fit", "[G
     CHECK_FALSE(after.orphan);
     CHECK(after.offset == 1280);
 }
+
+TEST_CASE("Uniform ring keeps the whole bound range inside the buffer", "[Graphics][GL33][UniformRing]")
+{
+    constexpr int Capacity = 4096;
+    constexpr int Bound = 2048;
+    Poseidon::GL33UniformRingCursor ring(Capacity, 256);
+
+    // only the written bytes advance the ring, the unwritten rest of a bound range is reused
+    for (int expected = 0; expected + Bound <= Capacity; expected += 256)
+    {
+        const auto slot = ring.Next(64, Bound);
+        CHECK(slot.offset == expected);
+        CHECK(slot.orphan == (expected == 0));
+    }
+
+    const auto wrapped = ring.Next(64, Bound);
+    CHECK(wrapped.orphan);
+    CHECK(wrapped.offset == 0);
+
+    const auto batch = ring.Next(Bound, Bound);
+    CHECK_FALSE(batch.orphan);
+    CHECK(batch.offset == 256);
+    CHECK(ring.Next(64, Bound).orphan);
+}
