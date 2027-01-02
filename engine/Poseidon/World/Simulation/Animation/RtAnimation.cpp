@@ -3,7 +3,9 @@
 #include <Poseidon/Asset/Formats/RTM/RTMReader.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
 #include <Poseidon/Foundation/Types/ScopeLock.hpp>
+#include <Poseidon/Foundation/Containers/HashMap.hpp>
 #include <cstring>
+#include <unordered_map>
 #include <string>
 #include <vector>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
@@ -738,26 +740,66 @@ void AnimationRT::SetLooped(bool looped)
 
 void Skeleton::Prepare(LODShape* lShape, WeightInfo& weights)
 {
-    for (int level = 0; level < lShape->NLevels(); level++)
+    struct SelectionNameHash
     {
-        Shape* shape = lShape->Level(level);
-        if (!shape)
-        {
-            continue;
-        }
-        weights[level].Init(shape);
-        for (int i = 0; i < NBones(); i++)
-        {
-            RStringB name = GetBone(i);
-            int selIndex = shape->FindNamedSel(name);
-            if (selIndex >= 0)
-            {
-                weights[level].AddSelection(shape, selIndex, i);
-            }
-        }
-        // normalize loaded weighting information
-        weights[level].Normalize();
+        std::size_t operator()(const char* name) const { return CalculateStringHashValueCI(name); }
+    };
+    struct SelectionNameEquals
+    {
+        bool operator()(const char* a, const char* b) const { return strcmpi(a, b) == 0; }
+    };
+    std::vector<Shape*> levels;
+    levels.reserve(lShape->NLevels());
+    std::vector<RStringB> bones;
+    bones.reserve(NBones());
+    for (int i = 0; i < NBones(); ++i)
+        bones.push_back(GetBone(i));
+
+    for (int level = 0; level < lShape->NLevels(); ++level)
+    {
+        auto* shape = lShape->Level(level);
+        levels.push_back(shape);
     }
+
+    auto prepare = [&](uint32_t begin, uint32_t end)
+    {
+        for (auto level = begin; level < end; ++level)
+        {
+            auto* shape = levels[level];
+            if (!shape)
+                continue;
+            const bool indexed = bones.size() >= 16 && shape->NNamedSel() >= 32;
+            std::unordered_map<const char*, int, SelectionNameHash, SelectionNameEquals> names;
+            if (indexed)
+            {
+                names.reserve(shape->NNamedSel());
+                for (int i = 0; i < shape->NNamedSel(); ++i)
+                    names.try_emplace(shape->NamedSel(i).Name(), i);
+            }
+
+            auto& levelWeights = weights[level];
+            levelWeights.Init(shape);
+            for (int bone = 0; bone < static_cast<int>(bones.size()); ++bone)
+            {
+                int selection = -1;
+                if (indexed)
+                {
+                    const auto found = names.find(bones[bone]);
+                    if (found != names.end())
+                        selection = found->second;
+                }
+                else
+                {
+                    selection = shape->FindNamedSel(bones[bone]);
+                }
+                if (selection >= 0)
+                    levelWeights.AddSelection(shape, selection, bone);
+            }
+            levelWeights.Normalize();
+        }
+    };
+    const auto count = static_cast<uint32_t>(levels.size());
+    prepare(0, count);
 }
 
 void AnimationRT::Prepare(LODShape* lShape, Skeleton* skelet, WeightInfo& weights, bool looped)

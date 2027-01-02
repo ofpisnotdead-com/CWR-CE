@@ -360,3 +360,39 @@ TEST_CASE("Infantry animations reuse a resolved path only for the same skeleton"
     const MoveInfo reloaded(&motion, states >> "Actor");
     CHECK(static_cast<AnimationRT*>(reloaded) != actor);
 }
+
+TEST_CASE("Infantry move weights include bones from later animations", "[Infantry][soldierOld][animation]")
+{
+    const AnimationFixtureScope fixtures;
+    const auto config = AnimationMovesConfig();
+    MotionType motion;
+    motion.Load(config >> "Moves");
+    motion.AssignSkeleton("late-animation-bone");
+    REQUIRE(motion.GetSkeleton()->NBones() == 0);
+
+    Ref<Shape> shape = new Shape;
+    shape->Init(2);
+    const SelInfo root(0, 255);
+    const SelInfo flag(1, 255);
+    shape->AddNamedSel(NamedSelection("root", &root, 1, nullptr, 0));
+    shape->AddNamedSel(NamedSelection("flag", &flag, 1, nullptr, 0));
+    Ref<LODShapeWithShadow> lod = new LODShapeWithShadow;
+    lod->AddShape(shape, 0);
+
+    const MovesType moves({lod.GetRef(), &motion});
+    const auto* actor = moves.GetAnimation(motion.GetMoveId("Actor"));
+    const auto* marker = moves.GetAnimation(motion.GetMoveId("Marker"));
+    REQUIRE(actor != nullptr);
+    REQUIRE(marker != nullptr);
+    REQUIRE(actor->GetKeyframeCount() == 2);
+    REQUIRE(marker->GetKeyframeCount() == 2);
+    CHECK_FALSE(actor->GetLooped());
+    CHECK(marker->GetLooped());
+    const auto& weights = moves.GetWeights()[0];
+    REQUIRE(weights[0].Size() == 1);
+    CHECK(weights[0][0].GetSel() == motion.GetSkeleton()->FindBone("root"));
+    const int flagBone = motion.GetSkeleton()->FindBone("flag");
+    REQUIRE(flagBone >= 0);
+    REQUIRE(weights[1].Size() == 1);
+    CHECK(weights[1][0].GetSel() == flagBone);
+}
