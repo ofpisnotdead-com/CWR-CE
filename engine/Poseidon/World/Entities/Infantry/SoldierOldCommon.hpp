@@ -73,21 +73,6 @@ struct ActionContextGetIn : public ActionContextBase
     ActionContextGetIn(Transport* veh, UIActionType pos);
 };
 
-template <>
-struct BankTraits<AnimationRT>
-{
-    typedef const AnimationRTName& NameType;
-    static int CompareNames(const AnimationRTName& n1, const AnimationRTName& n2)
-    {
-        int d = strcmpi(n1.name, n2.name);
-        if (d) return d;
-        d = (char*)n1.skeleton.GetRef() - (char*)n2.skeleton.GetRef();
-        return d;
-    }
-    typedef RefArray<AnimationRT> ContainerType;
-};
-
-extern BankArray<AnimationRT> AnimationRTBank;
 extern BankArray<WeightInfo> WeigthBank;
 
 inline const float WalkSpeed = 1.5f;

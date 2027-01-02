@@ -7,6 +7,7 @@
 #include <Poseidon/IO/Streams/QStream.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
+#include <Poseidon/World/Simulation/Animation/RtAnimation.hpp>
 #include "../../../Support/test_fixtures.hpp"
 
 #include <cstring>
@@ -15,6 +16,8 @@
 #include <sstream>
 
 using namespace Poseidon;
+
+void ManCleanUp();
 
 namespace
 {
@@ -40,6 +43,47 @@ Ref<WeaponType> MakeWeaponRef(const ParamEntry& entry, int weaponType)
     weapon->_parClass = &entry;
     weapon->_weaponType = weaponType;
     return weapon;
+}
+
+struct AnimationFixtureScope
+{
+    std::filesystem::path prior = std::filesystem::current_path();
+
+    AnimationFixtureScope()
+    {
+        const auto actor = TestFixtures::ResolveFixturePath("rtm/actor_motion.rtm");
+        REQUIRE(std::filesystem::is_regular_file(actor));
+        const auto fixtures = actor.parent_path().parent_path();
+        REQUIRE(std::filesystem::is_regular_file(fixtures / "rtm/marker_motion.rtm"));
+        std::filesystem::current_path(fixtures);
+    }
+
+    ~AnimationFixtureScope()
+    {
+        ManCleanUp();
+        std::filesystem::current_path(prior);
+    }
+};
+
+ParamFile AnimationMovesConfig()
+{
+    return ParseConfig(R"(
+        class EmptyActions {};
+        class Moves {
+            class States {
+                class Actor { file = "/rtm/actor_motion"; Actions = "NoActions"; looped = 1; };
+                class Alias : Actor { file = "/RTM/ACTOR_MOTION.rtm"; looped = 0; };
+                class Marker : Actor { file = "/rtm/marker_motion.rtm"; };
+            };
+            class Actions { class NoActions {}; };
+            class BlendAnims {};
+            class Interpolations {};
+            transitionsInterpolated[] = {};
+            transitionsSimple[] = {};
+            transitionsDisabled[] = {};
+            vehicleActions = EmptyActions;
+        };
+    )");
 }
 } // namespace
 
@@ -283,4 +327,36 @@ TEST_CASE("MotionType saturates a cost outside the edge field", "[Infantry][sold
 
     motion.AddEdge(idle, walk, MEdgeSimple, -100000.0f);
     CHECK(motion.Edge(idle, walk).cost == -32768);
+}
+
+TEST_CASE("Infantry animations reuse a resolved path only for the same skeleton", "[Infantry][soldierOld][animation]")
+{
+    const AnimationFixtureScope fixtures;
+    const auto config = AnimationMovesConfig();
+    const auto& moves = config >> "Moves";
+    const auto& states = moves >> "States";
+    MotionType motion;
+    motion.Load(moves);
+    MotionType otherMotion;
+    otherMotion.Load(moves);
+    motion.AssignSkeleton("animation-bank-first");
+    otherMotion.AssignSkeleton("animation-bank-second");
+    REQUIRE(motion.GetSkeleton() != otherMotion.GetSkeleton());
+
+    const MoveInfo original(&motion, states >> "Actor");
+    const MoveInfo alias(&motion, states >> "Alias");
+    const MoveInfo otherPath(&motion, states >> "Marker");
+    const MoveInfo otherSkeleton(&otherMotion, states >> "Actor");
+    AnimationRT* actor = original;
+    REQUIRE(actor != nullptr);
+    REQUIRE(actor->GetKeyframeCount() == 2);
+    REQUIRE(otherPath->GetKeyframeCount() == 2);
+    CHECK(static_cast<AnimationRT*>(alias) == actor);
+    CHECK(static_cast<AnimationRT*>(otherPath) != actor);
+    CHECK(static_cast<AnimationRT*>(otherSkeleton) != actor);
+    CHECK(otherSkeleton->GetSkeleton() == otherMotion.GetSkeleton());
+
+    ManCleanUp();
+    const MoveInfo reloaded(&motion, states >> "Actor");
+    CHECK(static_cast<AnimationRT*>(reloaded) != actor);
 }
