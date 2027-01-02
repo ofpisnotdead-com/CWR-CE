@@ -1,6 +1,7 @@
 #include <Poseidon/World/Entities/Vehicles/VehicleTypeLookupScope.hpp>
 #include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 #include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
+#include <Poseidon/IO/SoundNameScope.hpp>
 #include <cmath>
 #include <unordered_map>
 #include <Poseidon/Core/Application.hpp>
@@ -325,6 +326,7 @@ void VehicleTypeBank::Preload()
     SCOPED_PERF_TIMER(World, "Preload entity types");
     {
         const ParamLookupScope lookup(Pars);
+        const SoundNameScope soundNames;
         const VehicleTypeLookupScope lookupTypes(*this, &Pars);
         static const char* names[] = {"CfgVehicles", "CfgAmmo", "CfgNonAIVehicles"};
         [[clang::no_destroy]] static const RStringB vehicleClass("vehicleClass");
