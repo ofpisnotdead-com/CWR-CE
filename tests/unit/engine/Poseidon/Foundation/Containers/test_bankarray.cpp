@@ -304,6 +304,21 @@ TEST_CASE("BankInitArray - Edge cases", "[bankarray]")
     }
 }
 
+TEST_CASE("Indexed resource bank keeps the first published name", "[bankarray]")
+{
+    IndexedBankInitArray<InitResource> bank;
+    const std::string canonical(63, 'A');
+    auto* first = bank.New((canonical + "1").c_str());
+    auto* second = bank.New((canonical + "2").c_str());
+    REQUIRE(first != second);
+    CHECK(bank.New(std::string(63, 'a').c_str()) == first);
+
+    bank.Clear();
+    auto* reloaded = bank.New(std::string(63, 'a').c_str());
+    CHECK(bank.New(canonical.c_str()) == reloaded);
+    CHECK(strcmp(reloaded->GetName(), canonical.c_str()) != 0);
+}
+
 TEST_CASE("BankArray vs BankInitArray - Behavior comparison", "[bankarray]")
 {
     SECTION("Both find and reuse resources")

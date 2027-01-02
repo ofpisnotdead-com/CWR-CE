@@ -4,6 +4,8 @@
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
+#include <Poseidon/Foundation/Strings/RString.hpp>
+#include <unordered_map>
 
 
 namespace Poseidon::Foundation
@@ -58,7 +60,52 @@ Type* BankInitArray<Type, Traits>::New(TypeNameType name)
     return this->Get(index);
 }
 
+template <class Type>
+class IndexedBankInitArray : private BankInitArray<Type>
+{
+    struct HashName
+    {
+        size_t operator()(const char* name) const { return CalculateStringHashValueCI(name); }
+    };
+
+    struct EqualName
+    {
+        bool operator()(const char* a, const char* b) const { return strcmpi(a, b) == 0; }
+    };
+
+    struct Slot
+    {
+        RString name;
+        int index;
+    };
+
+    std::unordered_map<const char*, Slot, HashName, EqualName> _names;
+
+  public:
+    Type* New(const char* name)
+    {
+        const auto existing = _names.find(name ? name : "");
+        if (existing != _names.end())
+            return this->Get(existing->second.index);
+
+        const int index = this->Load(name);
+        if (index < 0)
+            return nullptr;
+        auto* item = this->Get(index).GetRef();
+        const RString publishedName = item->GetName();
+        _names.try_emplace(publishedName.Data(), Slot{publishedName, index});
+        return item;
+    }
+
+    void Clear()
+    {
+        _names.clear();
+        BankInitArray<Type>::Clear();
+    }
+};
+
 } // namespace Poseidon::Foundation
 using ::Poseidon::Foundation::BankInitArray;
+using ::Poseidon::Foundation::IndexedBankInitArray;
 
 

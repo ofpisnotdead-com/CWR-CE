@@ -1,3 +1,5 @@
+#include <Poseidon/World/Entities/Vehicles/VehicleTypeLookupScope.hpp>
+#include <unordered_map>
 #include <Poseidon/Core/Application.hpp>
 
 #include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
@@ -22,11 +24,67 @@
 
 namespace Poseidon
 {
+namespace
+{
+struct HashTypeName
+{
+    size_t operator()(const char* name) const { return CalculateStringHashValueCI(name); }
+};
+
+struct EqualTypeName
+{
+    bool operator()(const char* a, const char* b) const { return strcmpi(a, b) == 0; }
+};
+
+struct IndexedTypeName
+{
+    RString name;
+    int index;
+};
+
+} // namespace
+
+struct VehicleTypeLookupScope::Index
+{
+    const VehicleTypeBank& bank;
+    std::unordered_map<const char*, IndexedTypeName, HashTypeName, EqualTypeName> names;
+    int indexed = 0;
+    Index* previous;
+
+    Index(const VehicleTypeBank& owner, Index* prior) : bank(owner), previous(prior) {}
+};
+
+thread_local VehicleTypeLookupScope::Index* VehicleTypeLookupScope::_current;
+
+VehicleTypeLookupScope::VehicleTypeLookupScope(const VehicleTypeBank& bank)
+    : _index(std::make_unique<Index>(bank, _current))
+{
+    _current = _index.get();
+}
+
+VehicleTypeLookupScope::~VehicleTypeLookupScope()
+{
+    _current = _index->previous;
+}
+
 VehicleTypeBank::VehicleTypeBank() {}
 
 VehicleTypeBank::~VehicleTypeBank()
 {
     UnlockAllTypes();
+}
+
+void VehicleTypeBank::Clear()
+{
+    for (auto* lookup = VehicleTypeLookupScope::_current; lookup; lookup = lookup->previous)
+    {
+        if (&lookup->bank == this)
+        {
+            lookup->indexed = 0;
+            lookup->names.clear();
+        }
+    }
+    BankInitArray<EntityType>::Clear();
 }
 
 static bool VehicleSimulationRequiresModel(RString simName)
@@ -107,7 +165,24 @@ EntityType* VehicleTypeBank::New(const char* name)
     {
         return nullptr;
     }
-    int index = Find(name);
+    int index;
+    if (auto* lookup = VehicleTypeLookupScope::_current; lookup && &lookup->bank == this)
+    {
+        for (; lookup->indexed < Size(); ++lookup->indexed)
+        {
+            if (auto* type = Get(lookup->indexed).GetRef())
+            {
+                const RString key = type->GetName();
+                lookup->names.try_emplace(key.Data(), IndexedTypeName{key, lookup->indexed});
+            }
+        }
+        const auto found = lookup->names.find(name);
+        index = found == lookup->names.end() ? -1 : found->second.index;
+    }
+    else
+    {
+        index = Find(name);
+    }
     if (index < 0)
     {
         index = Load(name);
@@ -163,6 +238,7 @@ void GlobalAlive();
 
 void VehicleTypeBank::Preload()
 {
+    const VehicleTypeLookupScope lookupTypes(*this);
     static const char* names[] = {"CfgVehicles", "CfgAmmo", "CfgNonAIVehicles"};
     for (int n = 0; n < sizeof(names) / sizeof(*names); n++)
     {

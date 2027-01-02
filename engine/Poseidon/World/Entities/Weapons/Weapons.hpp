@@ -305,8 +305,8 @@ public:
 
 const WeaponType *FindBinocularWeapon(const RefArray<WeaponType> &weapons);
 
-typedef BankInitArray<MagazineType> MagazineTypeBank;
-typedef BankInitArray<WeaponType> WeaponTypeBank;
+typedef IndexedBankInitArray<MagazineType> MagazineTypeBank;
+typedef IndexedBankInitArray<WeaponType> WeaponTypeBank;
 
 extern MagazineTypeBank MagazineTypes;
 extern WeaponTypeBank WeaponTypes;
