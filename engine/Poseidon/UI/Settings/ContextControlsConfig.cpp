@@ -5,6 +5,7 @@
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Input/UserActionDesc.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/UI/Settings/SettingsFile.hpp>
 
 #include <Poseidon/Foundation/Strings/RString.hpp>
@@ -262,6 +263,7 @@ bool ContextControlsConfig::Load(const std::string& path)
     if (!ReadSettingsFile(path, cfg))
         return false;
 
+    const ParamLookupScope lookup;
     int version = 0;
     if (auto* e = cfg.FindEntry("contextControlsVersion"))
         version = (int)*e;
@@ -330,6 +332,7 @@ bool ContextControlsConfig::Load(const std::string& path)
 bool ContextControlsConfig::Save(const std::string& path) const
 {
     ParamFile cfg;
+    const ParamLookupScope lookup;
     cfg.Add("contextControlsVersion", kContextControlsVersion);
 
     UserActionDesc* descs = InputSubsystem::GetUserActionDesc();
