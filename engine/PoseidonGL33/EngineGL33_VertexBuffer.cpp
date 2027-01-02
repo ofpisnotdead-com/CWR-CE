@@ -33,8 +33,11 @@ class VertexBufferGL33 : public VertexBuffer
     GLuint _vao = 0;
     GLuint _vbo = 0;
     GLuint _ibo = 0;
-    bool _dynamic = false;          // dynamic storage: GL_DYNAMIC_DRAW + orphaning map
-    bool _reuploadPerFrame = false; // re-copy the source vertices every draw (VBDynamic)
+    GLuint _skinVbo = 0;               // SkinVertex stream for vsTransformSkinned
+    const void* _skinSource = nullptr; // weight set the skin stream was built from
+    bool _holdsBindPose = false;       // base stream holds the bind pose, not a CPU-animated pose
+    bool _dynamic = false;             // dynamic storage: GL_DYNAMIC_DRAW + orphaning map
+    bool _reuploadPerFrame = false;    // re-copy the source vertices every draw (VBDynamic)
     int _vertexCount = 0;
     int _indexCount = 0;
     AutoArray<VBSectionInfo> _sections;
@@ -45,9 +48,12 @@ class VertexBufferGL33 : public VertexBuffer
 
     bool Init(const Shape& src, VBType type);
     void Update(const Shape& src, bool dynamic) override;
+    void Prepare(const Shape& src, bool forceUpdate, bool skinned);
+    bool HasSkin() const { return _skinVbo != 0; }
+    bool AttachSkin(const Shape& src, const Poseidon::SkinVertex* data, int count, const void* source);
 
   private:
-    void CopyVertices(const Shape& src);
+    void CopyVertices(const Shape& src, bool bindPose);
     void SetupVertexAttribs();
 };
 
@@ -60,6 +66,8 @@ VertexBufferGL33::~VertexBufferGL33()
         glDeleteBuffers(1, &_vbo);
     if (_ibo)
         glDeleteBuffers(1, &_ibo);
+    if (_skinVbo)
+        glDeleteBuffers(1, &_skinVbo);
 }
 
 void VertexBufferGL33::SetupVertexAttribs()
@@ -70,7 +78,7 @@ void VertexBufferGL33::SetupVertexAttribs()
     Poseidon::render::vao::SetupSVertexLayout();
 }
 
-void VertexBufferGL33::CopyVertices(const Shape& src)
+void VertexBufferGL33::CopyVertices(const Shape& src, bool bindPose)
 {
     if (_vertexCount <= 0)
         return;
@@ -91,12 +99,12 @@ void VertexBufferGL33::CopyVertices(const Shape& src)
         return;
     }
 
-    const UVPair* uv = &src.UV(0);
-    const Vector3* pos = &src.Pos(0);
-    const Vector3* norm = &src.Norm(0);
     // ApplyLandClip clears the ClipLandKeep bit as it conforms, so read the
     // saved original flags when a shape has been animated.
     const bool useOrig = src.OriginalPosValid();
+    const UVPair* uv = &src.UV(0);
+    const Vector3* pos = bindPose && useOrig ? &src.OrigPos(0) : &src.Pos(0);
+    const Vector3* norm = bindPose && useOrig ? &src.OrigNorm(0) : &src.Norm(0);
     int vi = 0;
     for (int i = src.NVertex(); --i >= 0;)
     {
@@ -139,7 +147,7 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
     glGenBuffers(1, &_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, _vbo);
     glBufferData(GL_ARRAY_BUFFER, _vertexCount * sizeof(SVertex), nullptr, vbUsage);
-    CopyVertices(src);
+    CopyVertices(src, false);
 
     // Count total indices (fan triangulation: N-gon → N-2 triangles)
     int indices = 0;
@@ -217,11 +225,74 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
 
 void VertexBufferGL33::Update(const Shape& src, bool forceUpdate)
 {
-    if (_reuploadPerFrame || forceUpdate || bufferDirty)
+    Prepare(src, forceUpdate, false);
+}
+
+// A skinned draw needs the bind pose in the base stream. Other draws of a
+// skinned level (CPU-animated fallbacks) need the shape's current pose, as do
+// dirty, forced or per-frame refreshes of unskinned buffers.
+void VertexBufferGL33::Prepare(const Shape& src, bool forceUpdate, bool skinned)
+{
+    if (skinned)
     {
-        CopyVertices(src);
+        if (!_holdsBindPose)
+        {
+            CopyVertices(src, true);
+            _holdsBindPose = true;
+        }
+        bufferDirty = false;
+        return;
+    }
+    if (_skinVbo || _reuploadPerFrame || forceUpdate || bufferDirty)
+    {
+        CopyVertices(src, false);
+        Poseidon::gPerfVertexRefills += _vertexCount;
+        _holdsBindPose = false;
         bufferDirty = false;
     }
+}
+
+bool VertexBufferGL33::AttachSkin(const Shape& src, const Poseidon::SkinVertex* data, int count, const void* source)
+{
+    if (count != _vertexCount || _vertexCount <= 0 || !_vao)
+        return false;
+
+    if (!_skinVbo)
+        glGenBuffers(1, &_skinVbo);
+    GL33Bind::Vao(_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, _skinVbo);
+    glBufferData(GL_ARRAY_BUFFER, count * sizeof(Poseidon::SkinVertex), data, GL_STATIC_DRAW);
+    Poseidon::render::vao::SetupSkinVertexLayout();
+    GL33Bind::Vao(0);
+    _skinSource = source;
+    _reuploadPerFrame = false;
+    _holdsBindPose = false;
+    return true;
+}
+
+void EngineGL33::BeginMeshTL(const Shape& sMesh, int spec, bool dynamic)
+{
+    auto* buf = static_cast<VertexBufferGL33*>(sMesh.GetVertexBuffer());
+    _skinDraw = _skinArmed && buf->HasSkin();
+    buf->Prepare(sMesh, dynamic, _skinDraw);
+}
+
+void EngineGL33::EndMeshTL(const Shape& sMesh)
+{
+    _skinDraw = false;
+    ClearLights();
+}
+
+bool EngineGL33::HasSkinStream(const Shape& sMesh, const void* source) const
+{
+    const auto* buf = static_cast<const VertexBufferGL33*>(sMesh.GetVertexBuffer());
+    return buf && buf->_skinVbo && buf->_skinSource == source;
+}
+
+bool EngineGL33::AttachSkinStream(const Shape& sMesh, const Poseidon::SkinVertex* data, int count, const void* source)
+{
+    auto* buf = static_cast<VertexBufferGL33*>(sMesh.GetVertexBuffer());
+    return buf && buf->AttachSkin(sMesh, data, count, source);
 }
 
 VertexBuffer* EngineGL33::CreateVertexBuffer(const Shape& src, VBType type)

@@ -617,6 +617,8 @@ class Man: public Person
 	UnitPosition _unitPos;
 
 	Head _head;
+	// Face offsets of the current GPU-skinned draw (AnimateForDraw .. ArmSkinning)
+	Vector3 _faceOffsets[NHeadFaceGroups];
 
 	public:
 	Man(VehicleType *name, bool fullCreate=true);
@@ -721,12 +723,18 @@ class Man: public Person
 	bool IsAnimatedShadow( int level ) const override;
 	void Animate( int level ) override;
 	void Deanimate( int level ) override;
+	bool AnimateForDraw( int level, bool skinnable ) override;
+	void ArmSkinning( int level ) override;
+	void DeanimateForDraw( int level, bool skinned ) override;
 
 	void AnimatedMinMax( int level, Vector3 *minMax ) override;
 	void AnimatedBSphere( int level, Vector3 &bCenter, float &bRadius, bool isAnimated ) override;
 
-	void BasicAnimation( int level );
-	void BasicDeanimation( int level );
+	void BasicAnimation( int level, Vector3 *faceOffsets = nullptr );
+	void BasicDeanimation( int level, bool skinned = false );
+
+	void PrepareBonePalette( int level, Matrix4Array &matrix );
+	bool PrepareSkinStream( int level );
 
 	void WoundsAnimation( int level );
 	void WoundsDeanimation( int level );

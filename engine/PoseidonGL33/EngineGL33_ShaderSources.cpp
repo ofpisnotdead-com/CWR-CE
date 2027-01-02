@@ -1,5 +1,6 @@
 #include <PoseidonGL33/ShaderSources.hpp>
 #include <Poseidon/Core/Global.hpp>
+#include <Poseidon/Graphics/Core/SkinData.hpp>
 
 #include <string>
 #include <string_view>
@@ -330,7 +331,10 @@ void main() {
 
 // 3D mesh vertex shader with lighting, fog, and texture generation.
 // Separate Proj/View/World transform.
-static const char s_vsTransformGLSL[] = R"(#version 330 core
+// vsTransform and vsTransformSkinned share this body; each supplies meshVertex(),
+// the model-space position and normal of the current vertex.
+#define VS_TRANSFORM_BODY \
+    R"(
 //#include <vs_constants>
 //#include <vs_world_instances>
 //#include <vs_local_lights_ubo>
@@ -395,14 +399,19 @@ vec3 landClipNormal(vec3 n, vec3 surf) {
 //#include <fn_sun_specular>
 //#include <fn_compute_fog>
 
+void meshVertex(out vec3 p, out vec3 n);
+
 void main() {
-    vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
-    vec3 worldNormal = normalize(mat3(worldArr[gl_InstanceID]) * normal);
+    vec3 mPos;
+    vec3 mNormal;
+    meshVertex(mPos, mNormal);
+    vec4 worldPos    = worldArr[gl_InstanceID] * vec4(mPos, 1.0);
+    vec3 worldNormal = normalize(mat3(worldArr[gl_InstanceID]) * mNormal);
     int lcMode = int(hmParams1.w + 0.5);
     if (lcMode == 2 && landGrid.y > 0.0) {
         vec2 objAbsXZ = worldArr[gl_InstanceID][3].xz + hmParams0.yz;
         vec3 surf = landPlaneSurface(worldPos.xz + hmParams0.yz, objAbsXZ);
-        worldPos.y = surf.x + pos.y + hmParams1.y - hmParams0.w;
+        worldPos.y = surf.x + mPos.y + hmParams1.y - hmParams0.w;
         worldNormal = landClipNormal(worldNormal, surf);
     } else if (lcMode == 1 && landClip != 0u && hmParams0.x > 0.0) {
         vec3 surf = landClipSurface(worldPos.xz + hmParams0.yz);
@@ -440,7 +449,25 @@ void main() {
     vUV0 = (texCtrl.x > 0.5) ? (texMat0 * vec4(uv, 0, 1)).xy : uv;
     vUV1 = (texCtrl.y > 0.5) ? (texMat1 * vec4(uv, 0, 1)).xy : uv;
 }
+)"
+
+static const char s_vsTransformGLSL[] = "#version 330 core" VS_TRANSFORM_BODY R"(
+void meshVertex(out vec3 p, out vec3 n)
+{
+    p = pos;
+    n = normal;
+}
 )";
+
+static const char s_vsTransformSkinnedGLSL[] = "#version 330 core" VS_TRANSFORM_BODY R"(
+//#include <vs_skin>
+void meshVertex(out vec3 p, out vec3 n)
+{
+    skinVertex(pos, normal, p, n);
+}
+)";
+
+#undef VS_TRANSFORM_BODY
 
 // PSNormal - diffuse * texture + specular + fog + night vision
 static const char s_psNormalGLSL[] = R"(#version 330 core
@@ -877,6 +904,7 @@ static const GLSLChunk s_glslChunks[] = {
     {"fn_alpha_test", s_fnAlphaTest},
     {"fn_fog_out", s_fnFogOut},
     {"fn_night_fog_out", s_fnNightFogOut},
+    {"vs_skin", Poseidon::SkinGLSL},
 };
 
 static const char* FindGLSLChunk(std::string_view name)
@@ -964,6 +992,7 @@ const std::vector<ShaderModule>& AllShaders()
     static const std::vector<ShaderModule> mods = {
         {"vsScreen", ShaderStage::Vertex, s_vsScreenGLSL},
         {"vsTransform", ShaderStage::Vertex, s_vsTransformGLSL},
+        {"vsTransformSkinned", ShaderStage::Vertex, s_vsTransformSkinnedGLSL},
         {"vsShadow", ShaderStage::Vertex, s_vsShadowGLSL},
         {"vsTerrain", ShaderStage::Vertex, s_vsTerrainGLSL},
         {"vsWaterInst", ShaderStage::Vertex, s_vsWaterInstGLSL},

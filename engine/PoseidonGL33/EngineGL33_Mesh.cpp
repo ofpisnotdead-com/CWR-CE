@@ -102,12 +102,35 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     }
 }
 
-void EngineGL33::BeginMeshTL(const Shape& sMesh, int spec, bool dynamic)
+void EngineGL33::BeginObjectPassTimer()
 {
-    sMesh.GetVertexBuffer()->Update(sMesh, dynamic);
+    if (!_glContext || _objectPassActive)
+        return;
+    if (!_objectPassQueries[0])
+        glGenQueries(kObjectPassQueries, _objectPassQueries);
+    // Read the oldest query once the GPU has finished it, so the timer never stalls the frame.
+    const unsigned int query = _objectPassQueries[_objectPassQuery];
+    if (_objectPassPending[_objectPassQuery])
+    {
+        GLint available = 0;
+        glGetQueryObjectiv(query, GL_QUERY_RESULT_AVAILABLE, &available);
+        if (!available)
+            return;
+        GLuint64 ns = 0;
+        glGetQueryObjectui64v(query, GL_QUERY_RESULT, &ns);
+        _objectPassGpuMs = static_cast<float>(ns) * 1e-6f;
+        _objectPassPending[_objectPassQuery] = false;
+    }
+    glBeginQuery(GL_TIME_ELAPSED, query);
+    _objectPassActive = true;
 }
 
-void EngineGL33::EndMeshTL(const Shape& sMesh)
+void EngineGL33::EndObjectPassTimer()
 {
-    ClearLights();
+    if (!_objectPassActive)
+        return;
+    glEndQuery(GL_TIME_ELAPSED);
+    _objectPassActive = false;
+    _objectPassPending[_objectPassQuery] = true;
+    _objectPassQuery = (_objectPassQuery + 1) % kObjectPassQueries;
 }

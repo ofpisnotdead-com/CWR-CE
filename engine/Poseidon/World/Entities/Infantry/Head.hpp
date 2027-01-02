@@ -45,6 +45,20 @@ class RandomVector3
 	);
 };
 
+// Head selections that Head::Animate moves by whole-selection offsets.
+enum HeadFaceGroup
+{
+	FaceEyelid,
+	FaceLip,
+	FaceLMouth,
+	FaceRMouth,
+	FaceMMouth,
+	FaceRBrow,
+	FaceMBrow,
+	FaceLBrow,
+	NHeadFaceGroups
+};
+
 class HeadType
 {
 public:
@@ -66,6 +80,7 @@ public:
 	HeadType();
 	void Load(const ParamEntry &cfg);
 	void InitShape(const ParamEntry &cfg, LODShape *shape);
+	const Animation &FaceGroup(HeadFaceGroup group) const;
 };
 
 struct ManLipInfoItem
@@ -128,9 +143,12 @@ public:
 	float _speedRandomLip;
 
 	Head(const HeadType &type, LODShape *lShape);
+	// With `faceOffsets` (NHeadFaceGroups entries, zeroed by the caller) the
+	// face offsets are summed there per group instead of moving the vertices.
 	void Animate
 	(
-		const HeadType &type, LODShape *lShape, int level, bool isDead, Matrix3Par trans, bool hiddenHead
+		const HeadType &type, LODShape *lShape, int level, bool isDead, Matrix3Par trans, bool hiddenHead,
+		Vector3 *faceOffsets = nullptr
 	);
 	void Deanimate
 	(

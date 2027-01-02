@@ -25,6 +25,7 @@ Engine* GEngine;
 // Defined in Core (Engine.cpp) so headless Server builds link without Client.
 int gPerfDrawCalls = 0;
 int gPerfStreamUploads = 0;
+int gPerfVertexRefills = 0;
 bool gPerfDumpShapesOnce = false;
 bool gPerfDumpShadowsOnce = false;
 int gSmDepthCachedCasters = 0;

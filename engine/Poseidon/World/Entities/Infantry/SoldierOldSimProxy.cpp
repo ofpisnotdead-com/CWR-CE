@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/World/Simulation/Animation/SkinStream.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/UI/Settings/AspectRatio.hpp>
@@ -764,7 +765,7 @@ void Man::WoundsDeanimation(int level)
     }
 }
 
-void Man::BasicAnimation(int level)
+void Man::BasicAnimation(int level, Vector3* faceOffsets)
 {
     const ManType* type = Type();
 
@@ -783,7 +784,7 @@ void Man::BasicAnimation(int level)
             {
                 headTrans = headOrient.Orientation() * GunTransform().Orientation() * _headTrans.Orientation();
             }
-            _head.Animate(type->_head, _shape, level, _isDead, headTrans, !_showHead);
+            _head.Animate(type->_head, _shape, level, _isDead, headTrans, !_showHead, faceOffsets);
         }
 
         WoundsAnimation(level);
@@ -824,7 +825,7 @@ void Man::AnimatedBSphere(int level, Vector3& bCenter, float& bRadius, bool isAn
     bRadius = shape->BSphereRadiusOrig() * factor;
 }
 
-void Man::BasicDeanimation(int level)
+void Man::BasicDeanimation(int level, bool skinned)
 {
     const ManType* type = Type();
     Shape* shape = _shape->Level(level);
@@ -832,6 +833,7 @@ void Man::BasicDeanimation(int level)
     {
         WoundsDeanimation(level);
 
+        if (!skinned)
         {
             Matrix4 headOrient(MDirection, -VAside, VUp);
             AnimateMatrix(headOrient, Type()->_headOnlyWeight);
@@ -906,25 +908,9 @@ Vector3 Man::GetPilotPosition(CameraType camType) const
     return AnimatePoint(level, sel[0]);
 }
 
-void Man::Animate(int level)
+void Man::PrepareBonePalette(int level, Matrix4Array& matrix)
 {
-    Shape* shape = _shape->Level(level);
-    if (!shape)
-    {
-        return;
-    }
     const ManType* type = Type();
-
-    // check for special case: animating one-point level
-    if (shape->NPos() == 1)
-    {
-        // singular case
-        shape->SaveOriginalPos();
-        shape->SetPos(0) = AnimatePoint(level, 0);
-        return;
-    }
-    MATRIX_4_ARRAY(matrix, 128);
-
     if (_primaryFactor > 0.01f)
     {
         AnimationRT* anim = type->GetAnimation(_primaryMove.id);
@@ -973,11 +959,110 @@ void Man::Animate(int level)
             AnimationRT::CombineTransform(type->GetWeights(), _shape, memory, matrix, _legTrans, legsRes.Data(),
                                           legsRes.Size());
         }
+    }
+}
 
+void Man::Animate(int level)
+{
+    Shape* shape = _shape->Level(level);
+    if (!shape)
+    {
+        return;
+    }
+    const ManType* type = Type();
+
+    // check for special case: animating one-point level
+    if (shape->NPos() == 1)
+    {
+        // singular case
+        shape->SaveOriginalPos();
+        shape->SetPos(0) = AnimatePoint(level, 0);
+        return;
+    }
+    MATRIX_4_ARRAY(matrix, 128);
+    PrepareBonePalette(level, matrix);
+    if (matrix.Size() > 0)
+    {
         AnimationRT::ApplyMatrices(type->GetWeights(), _shape, level, matrix);
     }
 
     BasicAnimation(level);
+}
+
+static int SkinIdentitySlot(const WeightInfo& weights)
+{
+    const Skeleton* skeleton = weights.GetName().skeleton;
+    return skeleton ? skeleton->NBones() : -1;
+}
+
+bool Man::PrepareSkinStream(int level)
+{
+    Shape* shape = _shape->Level(level);
+    if (!shape || shape->NPos() <= 1 || !shape->GetVertexBuffer() || !GEngine->CanSkin())
+    {
+        return false;
+    }
+    if (DeformsSharedShape(level) || _animations.Size() > 0 || (HasLandClip(level) && !GEngine->LandClipInVS()))
+    {
+        return false;
+    }
+    const ManType* type = Type();
+    const AnimationRTWeights& weights = type->GetWeights()[level];
+    if (GEngine->HasSkinStream(*shape, &weights))
+    {
+        return true;
+    }
+
+    AutoArray<SkinVertex> stream;
+    if (!BuildSkinStream(weights, shape->NVertex(), SkinIdentitySlot(type->GetWeights()), stream))
+    {
+        return false;
+    }
+    for (int g = 0; g < NHeadFaceGroups; g++)
+    {
+        const int selection = type->_head.FaceGroup(static_cast<HeadFaceGroup>(g)).GetSelection(level);
+        if (selection >= 0)
+        {
+            MarkFaceGroup(stream, shape->NamedSel(selection), g);
+        }
+    }
+    return GEngine->AttachSkinStream(*shape, stream.Data(), stream.Size(), &weights);
+}
+
+bool Man::AnimateForDraw(int level, bool skinnable)
+{
+    if (!skinnable || !PrepareSkinStream(level))
+    {
+        Animate(level);
+        return false;
+    }
+    for (Vector3& offset : _faceOffsets)
+    {
+        offset = VZero;
+    }
+    BasicAnimation(level, _faceOffsets);
+    return true;
+}
+
+void Man::ArmSkinning(int level)
+{
+    MATRIX_4_ARRAY(matrix, 128);
+    PrepareBonePalette(level, matrix);
+    SkinBoneRows palette[SkinPaletteSlots];
+    const int count = PackSkinPalette(matrix, SkinIdentitySlot(Type()->GetWeights()), palette);
+    GEngine->SetSkinning(palette, count, _faceOffsets);
+}
+
+void Man::DeanimateForDraw(int level, bool skinned)
+{
+    if (skinned)
+    {
+        BasicDeanimation(level, true);
+    }
+    else
+    {
+        Deanimate(level);
+    }
 }
 
 void Man::Deanimate(int level)

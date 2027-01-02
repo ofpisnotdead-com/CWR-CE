@@ -274,8 +274,13 @@ void Head::SetRandomLip(bool set)
     _randomLip = set;
 }
 
-static void OffsetAnimation(const Animation& anim, Shape* shape, int level, Vector3Par offset)
+static void OffsetAnimation(const Animation& anim, Shape* shape, int level, Vector3Par offset, Vector3* sink)
 {
+    if (sink)
+    {
+        *sink += offset;
+        return;
+    }
     int selection = anim.GetSelection(level);
     if (selection < 0)
     {
@@ -290,12 +295,15 @@ static void OffsetAnimation(const Animation& anim, Shape* shape, int level, Vect
     shape->InvalidateNormals();
 }
 
-#define OFFSET_ANIM(x) \
-    OffsetAnimation(type.x, shape, level, trans*(coefOld * x##Old + coefNew * x + coefRand * (Vector3)x##Random));
+#define OFFSET_ANIM(x, group)                                                                                     \
+    OffsetAnimation(type.x, shape, level, trans*(coefOld * x##Old + coefNew * x + coefRand * (Vector3)x##Random), \
+                    sink(group));
 
-void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDead, Matrix3Par trans, bool hiddenHead)
+void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDead, Matrix3Par trans, bool hiddenHead,
+                   Vector3* faceOffsets)
 {
     const_cast<Matrix3&>(trans).Orthogonalize();
+    auto sink = [faceOffsets](HeadFaceGroup group) { return faceOffsets ? &faceOffsets[group] : nullptr; };
 
     Shape* shape = lShape->Level(level);
 
@@ -334,7 +342,7 @@ void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDea
         {
             winkPhase = 2.0 - winkPhase;
         }
-        OffsetAnimation(type._eyelid, shape, level, winkPhase * -0.015 * up);
+        OffsetAnimation(type._eyelid, shape, level, winkPhase * -0.015 * up, sink(FaceEyelid));
 
         // lip
         if (_lipInfo)
@@ -342,9 +350,9 @@ void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDea
             float lipPhase = _lipInfo->GetPhase();
             if (lipPhase > -0.1)
             {
-                OffsetAnimation(type._lip, shape, level, lipPhase * -0.02 * up);
-                OffsetAnimation(type._lMouth, shape, level, lipPhase * -0.01 * up);
-                OffsetAnimation(type._rMouth, shape, level, lipPhase * -0.01 * up);
+                OffsetAnimation(type._lip, shape, level, lipPhase * -0.02 * up, sink(FaceLip));
+                OffsetAnimation(type._lMouth, shape, level, lipPhase * -0.01 * up, sink(FaceLMouth));
+                OffsetAnimation(type._rMouth, shape, level, lipPhase * -0.01 * up, sink(FaceRMouth));
             }
             else
             {
@@ -366,9 +374,9 @@ void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDea
         }
         else if (_randomLip)
         {
-            OffsetAnimation(type._lip, shape, level, _actualRandomLip * -0.02 * up);
-            OffsetAnimation(type._lMouth, shape, level, _actualRandomLip * -0.01 * up);
-            OffsetAnimation(type._rMouth, shape, level, _actualRandomLip * -0.01 * up);
+            OffsetAnimation(type._lip, shape, level, _actualRandomLip * -0.02 * up, sink(FaceLip));
+            OffsetAnimation(type._lMouth, shape, level, _actualRandomLip * -0.01 * up, sink(FaceLMouth));
+            OffsetAnimation(type._rMouth, shape, level, _actualRandomLip * -0.01 * up, sink(FaceRMouth));
         }
     }
 
@@ -377,12 +385,12 @@ void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDea
     float coefOld = 1.0f - _mimicPhase;
     const float coefRand = +1.0f;
 
-    OFFSET_ANIM(_rBrow);
-    OFFSET_ANIM(_mBrow);
-    OFFSET_ANIM(_lBrow);
-    OFFSET_ANIM(_rMouth);
-    OFFSET_ANIM(_mMouth);
-    OFFSET_ANIM(_lMouth);
+    OFFSET_ANIM(_rBrow, FaceRBrow);
+    OFFSET_ANIM(_mBrow, FaceMBrow);
+    OFFSET_ANIM(_lBrow, FaceLBrow);
+    OFFSET_ANIM(_rMouth, FaceRMouth);
+    OFFSET_ANIM(_mMouth, FaceMMouth);
+    OFFSET_ANIM(_lMouth, FaceLMouth);
 }
 
 void Head::Deanimate(const HeadType& type, LODShape* lShape, int level, bool isDead, Matrix3Par trans, bool hiddenHead)
@@ -390,6 +398,7 @@ void Head::Deanimate(const HeadType& type, LODShape* lShape, int level, bool isD
     const_cast<Matrix3&>(trans).Orthogonalize();
 
     Shape* shape = lShape->Level(level);
+    auto sink = [](HeadFaceGroup) -> Vector3* { return nullptr; };
 
     Vector3 up = trans * VUp;
 
@@ -397,12 +406,12 @@ void Head::Deanimate(const HeadType& type, LODShape* lShape, int level, bool isD
     float coefNew = -_mimicPhase;
     float coefOld = -(1.0f - _mimicPhase);
     const float coefRand = -1;
-    OFFSET_ANIM(_rBrow);
-    OFFSET_ANIM(_mBrow);
-    OFFSET_ANIM(_lBrow);
-    OFFSET_ANIM(_rMouth);
-    OFFSET_ANIM(_mMouth);
-    OFFSET_ANIM(_lMouth);
+    OFFSET_ANIM(_rBrow, FaceRBrow);
+    OFFSET_ANIM(_mBrow, FaceMBrow);
+    OFFSET_ANIM(_lBrow, FaceLBrow);
+    OFFSET_ANIM(_rMouth, FaceRMouth);
+    OFFSET_ANIM(_mMouth, FaceMMouth);
+    OFFSET_ANIM(_lMouth, FaceLMouth);
 
     // wink
     if (!isDead)
@@ -420,7 +429,7 @@ void Head::Deanimate(const HeadType& type, LODShape* lShape, int level, bool isD
         {
             winkPhase = 2.0 - winkPhase;
         }
-        OffsetAnimation(type._eyelid, shape, level, winkPhase * 0.015 * up);
+        OffsetAnimation(type._eyelid, shape, level, winkPhase * 0.015 * up, nullptr);
     }
 
     // lip
@@ -429,14 +438,37 @@ void Head::Deanimate(const HeadType& type, LODShape* lShape, int level, bool isD
         float lipPhase = _lipInfo->GetPhase();
         if (lipPhase > -0.1)
         {
-            OffsetAnimation(type._lip, shape, level, lipPhase * 0.02 * up);
-            OffsetAnimation(type._lMouth, shape, level, lipPhase * 0.01 * up);
-            OffsetAnimation(type._rMouth, shape, level, lipPhase * 0.01 * up);
+            OffsetAnimation(type._lip, shape, level, lipPhase * 0.02 * up, nullptr);
+            OffsetAnimation(type._lMouth, shape, level, lipPhase * 0.01 * up, nullptr);
+            OffsetAnimation(type._rMouth, shape, level, lipPhase * 0.01 * up, nullptr);
         }
     }
 }
 
 #undef OFFSET_ANIM
+
+const Animation& HeadType::FaceGroup(HeadFaceGroup group) const
+{
+    switch (group)
+    {
+        case FaceEyelid:
+            return _eyelid;
+        case FaceLip:
+            return _lip;
+        case FaceLMouth:
+            return _lMouth;
+        case FaceRMouth:
+            return _rMouth;
+        case FaceMMouth:
+            return _mMouth;
+        case FaceRBrow:
+            return _rBrow;
+        case FaceMBrow:
+            return _mBrow;
+        default:
+            return _lBrow;
+    }
+}
 
 void RandomVector3Type::Load(const ParamEntry& cfg)
 {

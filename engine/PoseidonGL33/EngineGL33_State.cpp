@@ -162,8 +162,9 @@ void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
     const PipelineVertexInput vertexInput = _pipelineVertexInput;
     const bool meshVertexInput = vertexInput == PipelineVertexInput::Mesh ||
                                  (vertexInput == PipelineVertexInput::ActivePass && IsIn3DPass());
+    const bool skinned = _skinDraw && meshVertexInput;
     if (_lastApplied.valid && ctxIn3d == _lastApplied.in3d && ctxA2c == _lastApplied.a2c &&
-        vertexInput == _lastApplied.vertexInput && d == _lastApplied.d)
+        vertexInput == _lastApplied.vertexInput && skinned == _lastApplied.skinned && d == _lastApplied.d)
         return;
 
     const auto changes = Poseidon::GL33Pipeline::Compare(_lastApplied.d, d, _lastApplied.valid);
@@ -249,6 +250,7 @@ void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
     // -- Shader family -> vs / ps / multitexturing format --------------
     // Backend-specific shader IDs are resolved here from the
     // backend-neutral `d.shader` + the current vertex input layout.
+    const VertexShaderID meshVS = skinned ? VSTransformSkinned : VSTransform;
     VertexShaderID vs = VSNone;
     PixelShaderID ps = PSNone;
     VFormatSet fmt = SingleTex;
@@ -271,17 +273,17 @@ void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
             fmt = SingleTex;
             break;
         case Poseidon::render::ShaderFamily::Water:
-            vs = meshVertexInput ? VSTransform : VSNone;
+            vs = meshVertexInput ? meshVS : VSNone;
             ps = PSWater;
             fmt = DetailTex;
             break;
         case Poseidon::render::ShaderFamily::Detail:
-            vs = meshVertexInput ? VSTransform : VSNone;
+            vs = meshVertexInput ? meshVS : VSNone;
             ps = PSDetail;
             fmt = DetailTex;
             break;
         case Poseidon::render::ShaderFamily::Grass:
-            vs = meshVertexInput ? VSTransform : VSNone;
+            vs = meshVertexInput ? meshVS : VSNone;
             ps = PSGrass;
             fmt = GrassTex;
             break;
@@ -297,7 +299,7 @@ void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
             break;
         case Poseidon::render::ShaderFamily::Normal:
         default:
-            vs = meshVertexInput ? VSTransform : VSNone;
+            vs = meshVertexInput ? meshVS : VSNone;
             ps = PSNormal;
             fmt = SingleTex;
             break;
@@ -347,6 +349,7 @@ void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
     _lastApplied.in3d = ctxIn3d;
     _lastApplied.a2c = ctxA2c;
     _lastApplied.vertexInput = vertexInput;
+    _lastApplied.skinned = skinned;
     _lastApplied.valid = true;
 }
 
