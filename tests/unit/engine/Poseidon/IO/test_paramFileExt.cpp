@@ -4,6 +4,7 @@
 // "data\pic.paa" -> "data\data\pic.paa". Tolerances are exact-string equality.
 
 #include <catch2/catch_test_macros.hpp>
+#include <Poseidon/AI/EnvironmentSoundScope.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/IO/SoundNameScope.hpp>
 #include <string.h>
@@ -105,4 +106,93 @@ TEST_CASE("SelectMenuInitWorld falls back to demo world when configured init ter
         RString r = SelectMenuInitWorld("Intro", "", false, false, false);
         REQUIRE(strcmp((const char*)r, "Intro") == 0);
     }
+}
+
+TEST_CASE("Environment sound preloading shares literal lists from the active config", "[io][paramFileExt]")
+{
+    using Poseidon::EnvironmentSoundScope;
+    const char text[] = R"CFG(
+        class Base {
+            class Sounds {
+                Ground[] = {{"sound/steps.ogg", 0.5, 1}};
+            };
+        };
+        class Inherits : Base {};
+    )CFG";
+    ParamFile config;
+    QIStream stream(text, sizeof(text) - 1);
+    config.Parse(stream);
+    const auto& original = config >> "Base" >> "Sounds";
+    const auto& inherited = config >> "Inherits" >> "Sounds";
+
+    const auto uncached = EnvironmentSoundScope::Load(original);
+    REQUIRE(uncached.NotNull());
+    Ref<const Poseidon::EnvironmentSoundSet> retained;
+    {
+        const EnvironmentSoundScope scope(config);
+        retained = EnvironmentSoundScope::Load(original);
+        REQUIRE(retained.NotNull());
+        CHECK(EnvironmentSoundScope::Load(original).GetRef() == retained.GetRef());
+        CHECK(EnvironmentSoundScope::Load(inherited).GetRef() == retained.GetRef());
+    }
+
+    CHECK(retained.GetRef() != uncached.GetRef());
+    REQUIRE(retained->Find("GROUND"));
+    REQUIRE(uncached->Find("Ground"));
+    const auto& saved = retained->Find("GROUND")->pars[0];
+    const auto& expected = uncached->Find("Ground")->pars[0];
+    CHECK(strcmp(saved.name, expected.name) == 0);
+    CHECK(strcmp(saved.name, "sound/steps.ogg") == 0);
+    CHECK(saved.vol == expected.vol);
+    CHECK(saved.freq == expected.freq);
+    CHECK(saved.volRnd == expected.volRnd);
+    CHECK(saved.freqRnd == expected.freqRnd);
+    CHECK(retained->Find("missing") == nullptr);
+    CHECK(EnvironmentSoundScope::Load(original).GetRef() != retained.GetRef());
+}
+
+TEST_CASE("Environment sound preloading decodes expressions and foreign configs on each load", "[io][paramFileExt]")
+{
+    using Poseidon::EnvironmentSoundScope;
+    const char text[] = R"CFG(
+        class DynamicSounds { Ground[] = {{"step", "0.5 + 0.25", 1}}; };
+        class LiteralSounds { Ground[] = {{"step", 0.5, 1}}; };
+    )CFG";
+    ParamFile config;
+    QIStream first(text, sizeof(text) - 1);
+    config.Parse(first);
+    ParamFile foreign;
+    QIStream second(text, sizeof(text) - 1);
+    foreign.Parse(second);
+
+    struct CountingEvaluator : Poseidon::EvaluatorFunctions
+    {
+        int calls = 0;
+        float EvaluateFloat(const char*, GameVarSpace*) override { return 0.25f * ++calls; }
+    } evaluator;
+    struct RestoreEvaluator
+    {
+        Poseidon::EvaluatorFunctions* previous = ParamFile::DefaultEvalFunctions();
+        ~RestoreEvaluator() { ParamFile::SetDefaultEvalFunctions(previous); }
+    } restore;
+    ParamFile::SetDefaultEvalFunctions(&evaluator);
+
+    const EnvironmentSoundScope scope(config);
+    const auto& dynamic = config >> "DynamicSounds";
+    const auto a = EnvironmentSoundScope::Load(dynamic);
+    const auto b = EnvironmentSoundScope::Load(dynamic);
+    REQUIRE(a.NotNull());
+    REQUIRE(b.NotNull());
+    CHECK(a.GetRef() != b.GetRef());
+    CHECK(a->entries[0].pars[0].vol == 0.25f);
+    CHECK(b->entries[0].pars[0].vol == 0.5f);
+    CHECK(evaluator.calls == 2);
+
+    const auto& literalFromForeign = foreign >> "LiteralSounds";
+    const auto x = EnvironmentSoundScope::Load(literalFromForeign);
+    const auto y = EnvironmentSoundScope::Load(literalFromForeign);
+    REQUIRE(x.NotNull());
+    REQUIRE(y.NotNull());
+    CHECK(x.GetRef() != y.GetRef());
+    CHECK(x->entries[0].pars[0].freq == 1.0f);
 }

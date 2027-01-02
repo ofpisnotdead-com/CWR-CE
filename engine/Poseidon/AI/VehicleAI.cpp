@@ -1,5 +1,6 @@
 #include <array>
 #include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
+#include <Poseidon/AI/EnvironmentSoundScope.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
 
@@ -337,6 +338,95 @@ void ViewPars::LimitVirtual(CameraType camType, float& heading, float& dive, flo
     saturate(fov, _minFov, _maxFov);
 }
 
+struct EnvironmentSoundScope::Cache
+{
+    const ParamFile& config;
+    Cache* previous;
+    std::unordered_map<const ParamEntry*, Ref<const EnvironmentSoundSet>> sets;
+
+    Cache(const ParamFile& root, Cache* prior) : config(root), previous(prior) {}
+};
+
+thread_local EnvironmentSoundScope::Cache* EnvironmentSoundScope::_current;
+
+EnvironmentSoundScope::EnvironmentSoundScope(const ParamFile& config)
+    : _cache(std::make_unique<Cache>(config, _current))
+{
+    _current = _cache.get();
+}
+
+EnvironmentSoundScope::~EnvironmentSoundScope()
+{
+    _current = _cache->previous;
+}
+
+static bool IsLiteralEnvironmentSound(const IParamArrayValue& sound)
+{
+    if (!sound.IsArrayValue())
+        return false;
+    if (sound.GetItemCount() < 3)
+        return true;
+    const auto& name = sound[0];
+    const auto& volume = sound[1];
+    const auto& pitch = sound[2];
+    return name.IsTextValue() && strncmp(name.GetValueRaw(), "$STR", 4) != 0 &&
+           (volume.IsIntValue() || volume.IsFloatValue()) && (pitch.IsIntValue() || pitch.IsFloatValue());
+}
+
+Ref<const EnvironmentSoundSet> EnvironmentSoundScope::Load(const ParamEntry& entry)
+{
+    const int count = entry.GetEntryCount();
+    if (count == 0)
+        return nullptr;
+
+    auto* cache = _current;
+    if (cache)
+    {
+        const auto* cls = entry.GetClassInterface();
+        if (!cls || cls->GetFile() != &cache->config)
+            cache = nullptr;
+    }
+    if (cache)
+    {
+        const auto found = cache->sets.find(&entry);
+        if (found != cache->sets.end())
+            return found->second;
+    }
+
+    Ref<EnvironmentSoundSet> sounds = new EnvironmentSoundSet;
+    sounds->entries.Resize(count);
+    bool literal = cache != nullptr;
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& group = entry.GetEntry(i);
+        auto& decoded = sounds->entries[i];
+        decoded.name = group.GetName();
+        decoded.pars.Resize(group.GetSize());
+        literal = literal && group.IsArray();
+        for (int j = 0; j < decoded.pars.Size(); ++j)
+        {
+            const auto& sound = group[j];
+            literal = literal && IsLiteralEnvironmentSound(sound);
+            GetValue(decoded.pars[j], sound);
+        }
+    }
+
+    if (literal)
+        cache->sets.emplace(&entry, sounds.GetRef());
+    return sounds.GetRef();
+}
+
+const ExtSoundInfo* EnvironmentSoundSet::Find(const RStringB& name) const
+{
+    for (int i = 0; i < entries.Size(); ++i)
+    {
+        const auto& sound = entries[i];
+        if (stricmp(sound.name, name) == 0)
+            return &sound;
+    }
+    return nullptr;
+}
+
 namespace
 {
 #define AI_CONFIG_FIELDS(X)   \
@@ -614,25 +704,7 @@ void EntityAIType::Load(const ParamEntry& par)
     GetValue(_getOutSound, config.Read(AIConfigField::soundGetOut));
     GetValue(_servoSound, config.Read(AIConfigField::soundServo));
 
-    const ParamEntry& extSounds = config.Read(AIConfigField::SoundEnvironExt);
-    n = extSounds.GetEntryCount();
-    _extEnvSounds.Realloc(n);
-    _extEnvSounds.Resize(n);
-    for (int i = 0; i < n; i++)
-    {
-        const ParamEntry& par = extSounds.GetEntry(i);
-        // par should be array of arrays
-        _extEnvSounds[i].name = par.GetName();
-        _extEnvSounds[i].pars.Realloc(par.GetSize());
-        _extEnvSounds[i].pars.Resize(0);
-        for (int j = 0; j < par.GetSize(); j++)
-        {
-            int index = _extEnvSounds[i].pars.Add();
-            GetValue(_extEnvSounds[i].pars[index], par[j]);
-        }
-        _extEnvSounds[i].pars.Compact();
-    }
-    _extEnvSounds.Compact();
+    _extEnvSounds = EnvironmentSoundScope::Load(config.Read(AIConfigField::SoundEnvironExt));
 
     // load weapon info
     const ParamEntry& weapons = config.Read(AIConfigField::weapons);
@@ -688,35 +760,22 @@ void EntityAIType::Load(const ParamEntry& par)
 
 const SoundPars& EntityAIType::GetEnvSoundExt(RStringB name) const
 {
-    for (int i = 0; i < _extEnvSounds.Size(); i++)
-    {
-        const ExtSoundInfo& info = _extEnvSounds[i];
-        if (stricmp(info.name, name) == 0)
-        {
-            return info.pars[0];
-        }
-    }
+    if (const auto* info = _extEnvSounds ? _extEnvSounds->Find(name) : nullptr)
+        return info->pars[0];
     return _envSound;
 }
 
 const SoundPars& EntityAIType::GetEnvSoundExtRandom(RStringB name) const
 {
-    for (int i = 0; i < _extEnvSounds.Size(); i++)
+    if (const auto* info = _extEnvSounds ? _extEnvSounds->Find(name) : nullptr)
     {
-        const ExtSoundInfo& info = _extEnvSounds[i];
-        if (stricmp(info.name, name) == 0)
-        {
-            // select random
-            int n = info.pars.Size();
-            if (n <= 1)
-            {
-                return info.pars[0];
-            }
-            float val = GRandGen.RandomValue();
-            int i = toIntFloor(val * n);
-            saturate(i, 0, n - 1);
-            return info.pars[i];
-        }
+        int n = info->pars.Size();
+        if (n <= 1)
+            return info->pars[0];
+        float val = GRandGen.RandomValue();
+        int i = toIntFloor(val * n);
+        saturate(i, 0, n - 1);
+        return info->pars[i];
     }
     return _envSound;
 }

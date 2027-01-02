@@ -5,6 +5,7 @@
 #include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
 #include <Poseidon/AI/Path/AITypes.hpp>
+#include <Poseidon/AI/EnvironmentSoundScope.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
 #include <Poseidon/World/Entities/Weapons/Recoil.hpp>
 
@@ -148,12 +149,6 @@ typedef AutoArray< InitPtr<HitPoint> > HitPointList;
 #define DEF_HIT_CFG(shape,var,par,armor) \
 	var=HitPoint(shape->HitpointsLevel(),par,armor), \
 	var.SetIndex(_hitPoints.Add(&var))
-
-struct ExtSoundInfo
-{
-	RStringB name;
-	AutoArray<SoundPars> pars;
-};
 
 struct ReflectorInfo
 {
@@ -553,7 +548,7 @@ class EntityAIType: public EntityType
 	SoundPars _servoSound;
 	SoundPars _landCrashSound;
 	SoundPars _waterCrashSound;
-	AutoArray<ExtSoundInfo> _extEnvSounds;
+	Ref<const EnvironmentSoundSet> _extEnvSounds;
 
 	AutoArray<ReflectorInfo> _reflectors;
 
