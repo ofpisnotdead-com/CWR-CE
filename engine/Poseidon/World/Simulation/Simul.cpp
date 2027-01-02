@@ -174,21 +174,21 @@ void EntityType::Load(const ParamEntry& par)
     _shapeAnimated = true;
     _useRoadwayForVehicles = false;
 
-    if (par.FindEntry("reversed"))
+    if (const auto* value = par.FindEntry("reversed"))
     {
-        _shapeReversed = par >> "reversed";
+        _shapeReversed = *value;
     }
-    if (par.FindEntry("autocenter"))
+    if (const auto* value = par.FindEntry("autocenter"))
     {
-        _shapeAutoCentered = par >> "autocenter";
+        _shapeAutoCentered = *value;
     }
-    if (par.FindEntry("animated"))
+    if (const auto* value = par.FindEntry("animated"))
     {
-        _shapeAnimated = par >> "animated";
+        _shapeAnimated = *value;
     }
-    if (par.FindEntry("useRoadwayForVehicles"))
+    if (const auto* value = par.FindEntry("useRoadwayForVehicles"))
     {
-        _useRoadwayForVehicles = par >> "useRoadwayForVehicles";
+        _useRoadwayForVehicles = *value;
     }
 
     const ParamClass* cls = dynamic_cast<const ParamClass*>(&par);

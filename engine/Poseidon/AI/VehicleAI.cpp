@@ -1,3 +1,5 @@
+#include <array>
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
 
@@ -352,18 +354,142 @@ void ViewPars::LimitVirtual(CameraType camType, float& heading, float& dive, flo
     saturate(fov, _minFov, _maxFov);
 }
 
+namespace
+{
+#define AI_CONFIG_FIELDS(X)   \
+    X(displayName)            \
+    X(nameSound)              \
+    X(side)                   \
+    X(destrType)              \
+    X(picture)                \
+    X(icon)                   \
+    X(extCameraPosition)      \
+    X(ViewPilot)              \
+    X(armorStructural)        \
+    X(transportFuel)          \
+    X(transportRepair)        \
+    X(transportAmmo)          \
+    X(transportMaxWeapons)    \
+    X(transportMaxMagazines)  \
+    X(TransportWeapons)       \
+    X(TransportMagazines)     \
+    X(irScanRange)            \
+    X(unitInfoType)           \
+    X(soundEngine)            \
+    X(soundEnviron)           \
+    X(soundDammage)           \
+    X(soundCrash)             \
+    X(soundLandCrash)         \
+    X(soundWaterCrash)        \
+    X(soundGetIn)             \
+    X(soundGetOut)            \
+    X(soundServo)             \
+    X(SoundEnvironExt)        \
+    X(weapons)                \
+    X(magazines)              \
+    X(threat)                 \
+    X(type)                   \
+    X(reversed)               \
+    X(accuracy)               \
+    X(camouflage)             \
+    X(audible)                \
+    X(weaponSlots)            \
+    X(spotableNightLightsOff) \
+    X(spotableNightLightsOn)  \
+    X(visibleNightLightsOff)  \
+    X(visibleNightLightsOn)   \
+    X(cost)                   \
+    X(fuelCapacity)           \
+    X(armor)                  \
+    X(maxSpeed)               \
+    X(secondaryExplosion)     \
+    X(sensitivity)            \
+    X(sensitivityEar)         \
+    X(brakeDistance)          \
+    X(precision)              \
+    X(formationX)             \
+    X(formationZ)             \
+    X(formationTime)          \
+    X(steerAheadSimul)        \
+    X(steerAheadPlan)         \
+    X(predictTurnSimul)       \
+    X(predictTurnPlan)        \
+    X(minFireTime)            \
+    X(irTarget)               \
+    X(irScanToEyeFactor)      \
+    X(irScanRangeMin)         \
+    X(irScanRangeMax)         \
+    X(irScanGround)           \
+    X(nightVision)            \
+    X(laserScanner)           \
+    X(laserTarget)            \
+    X(commanderCanSee)        \
+    X(driverCanSee)           \
+    X(gunnerCanSee)           \
+    X(attendant)              \
+    X(preferRoads)            \
+    X(hideUnitInfo)           \
+    X(forceSupply)            \
+    X(showWeaponCargo)
+
+enum class AIConfigField
+{
+#define AI_CONFIG_FIELD_ID(name) name,
+    AI_CONFIG_FIELDS(AI_CONFIG_FIELD_ID)
+#undef AI_CONFIG_FIELD_ID
+        Count
+};
+
+constexpr const char* aiConfigFieldNames[] = {
+#define AI_CONFIG_FIELD_NAME(name) #name,
+    AI_CONFIG_FIELDS(AI_CONFIG_FIELD_NAME)
+#undef AI_CONFIG_FIELD_NAME
+};
+#undef AI_CONFIG_FIELDS
+
+class AIConfig
+{
+    const ParamEntry& _source;
+    std::array<const ParamEntry*, static_cast<size_t>(AIConfigField::Count)> _fields;
+    bool _resolved;
+
+  public:
+    explicit AIConfig(const ParamEntry& source) : _source(source)
+    {
+        static_assert(std::size(aiConfigFieldNames) == static_cast<size_t>(AIConfigField::Count));
+        static const ParamLookupScope::Fields fields(aiConfigFieldNames, std::size(aiConfigFieldNames));
+        _resolved = fields.Resolve(source, _fields.data(), _fields.size());
+    }
+
+    const ParamEntry* Find(AIConfigField field) const
+    {
+        const auto i = static_cast<size_t>(field);
+        return _resolved ? _fields[i] : _source.FindEntry(aiConfigFieldNames[i]);
+    }
+
+    const ParamEntry& Read(AIConfigField field) const
+    {
+        const auto i = static_cast<size_t>(field);
+        if (_resolved && _fields[i])
+            return *_fields[i];
+        return _source >> aiConfigFieldNames[i];
+    }
+};
+} // namespace
+
 void EntityAIType::Load(const ParamEntry& par)
 {
     base::Load(par);
+    const AIConfig config(par);
 
-#define GET_PAR(x) _##x = par >> #x
+#define GET_PAR(x) _##x = config.Read(AIConfigField::x)
 
     GET_PAR(accuracy);
     GET_PAR(camouflage);
     GET_PAR(audible);
     GET_PAR(camouflage);
     // LocalizedString: bind to the config node so the name tracks runtime language switches
-    _displayName.Bind(par >> "displayName");
+    _displayName.Bind(config.Read(AIConfigField::displayName));
 
     GET_PAR(weaponSlots);
 
@@ -373,17 +499,17 @@ void EntityAIType::Load(const ParamEntry& par)
     GET_PAR(visibleNightLightsOff);
     GET_PAR(visibleNightLightsOn);
 
-    _nameSound = par >> "nameSound";
-    _typicalSide = (TargetSide)(par >> "side").GetInt();
-    _destrType = (DestructType)(par >> "destrType").GetInt();
+    _nameSound = config.Read(AIConfigField::nameSound);
+    _typicalSide = (TargetSide)(config.Read(AIConfigField::side)).GetInt();
+    _destrType = (DestructType)(config.Read(AIConfigField::destrType)).GetInt();
 
-    RString picture = par >> "picture";
+    RString picture = config.Read(AIConfigField::picture);
     // some parent vehicle classes have no model or picture defined
     if (picture.GetLength() > 0)
     {
         _picture = GlobLoadTexture(GetPictureName(picture));
     }
-    RString icon = par >> "icon";
+    RString icon = config.Read(AIConfigField::icon);
     if (icon.GetLength() > 0)
     {
         _icon = GlobLoadTexture(GetPictureName(icon));
@@ -394,9 +520,9 @@ void EntityAIType::Load(const ParamEntry& par)
     GET_PAR(armor);
 
     _extCameraPosition.Init();
-    _extCameraPosition[0] = (par >> "extCameraPosition")[0];
-    _extCameraPosition[1] = (par >> "extCameraPosition")[1];
-    _extCameraPosition[2] = (par >> "extCameraPosition")[2];
+    _extCameraPosition[0] = (config.Read(AIConfigField::extCameraPosition))[0];
+    _extCameraPosition[1] = (config.Read(AIConfigField::extCameraPosition))[1];
+    _extCameraPosition[2] = (config.Read(AIConfigField::extCameraPosition))[2];
 
     GET_PAR(maxSpeed);
     GET_PAR(secondaryExplosion);
@@ -412,7 +538,7 @@ void EntityAIType::Load(const ParamEntry& par)
     GET_PAR(steerAheadPlan);
 
     // get camera limits / initial values
-    _viewPilot.Load(par >> "ViewPilot");
+    _viewPilot.Load(config.Read(AIConfigField::ViewPilot));
 
     // get control / simulation properties
     GET_PAR(predictTurnSimul);
@@ -431,16 +557,16 @@ void EntityAIType::Load(const ParamEntry& par)
     }
 
     _invFormationTime = 1 / _formationTime;
-    _structuralDammageCoef = 1 / (float)(par >> "armorStructural");
+    _structuralDammageCoef = 1 / (float)(config.Read(AIConfigField::armorStructural));
 
     // cargo definition in config
-    _maxFuelCargo = par >> "transportFuel";
-    _maxRepairCargo = par >> "transportRepair";
-    _maxAmmoCargo = par >> "transportAmmo";
-    _maxWeaponsCargo = par >> "transportMaxWeapons";
-    _maxMagazinesCargo = par >> "transportMaxMagazines";
+    _maxFuelCargo = config.Read(AIConfigField::transportFuel);
+    _maxRepairCargo = config.Read(AIConfigField::transportRepair);
+    _maxAmmoCargo = config.Read(AIConfigField::transportAmmo);
+    _maxWeaponsCargo = config.Read(AIConfigField::transportMaxWeapons);
+    _maxMagazinesCargo = config.Read(AIConfigField::transportMaxMagazines);
 
-    const ParamEntry& weaponCargo = par >> "TransportWeapons";
+    const ParamEntry& weaponCargo = config.Read(AIConfigField::TransportWeapons);
     int n = weaponCargo.GetEntryCount();
     _weaponCargo.Resize(n);
     for (int i = 0; i < n; i++)
@@ -450,7 +576,7 @@ void EntityAIType::Load(const ParamEntry& par)
         _weaponCargo[i].weapon = WeaponTypes.New(weapon);
         _weaponCargo[i].count = par >> "count";
     }
-    const ParamEntry& magazineCargo = par >> "TransportMagazines";
+    const ParamEntry& magazineCargo = config.Read(AIConfigField::TransportMagazines);
     n = magazineCargo.GetEntryCount();
     _magazineCargo.Resize(n);
     for (int i = 0; i < n; i++)
@@ -464,7 +590,7 @@ void EntityAIType::Load(const ParamEntry& par)
     _minCost = _maxSpeed > 0 ? 3.6 / _maxSpeed : 1e10;
 
     GET_PAR(irTarget);
-    if (!par.FindEntry("irScanRange"))
+    if (!config.Find(AIConfigField::irScanRange))
     {
         GET_PAR(irScanToEyeFactor);
         GET_PAR(irScanRangeMin);
@@ -473,7 +599,7 @@ void EntityAIType::Load(const ParamEntry& par)
     else
     {
         // compatibility settings
-        float irRange = par >> "irScanRange";
+        float irRange = config.Read(AIConfigField::irScanRange);
         _irScanRangeMin = irRange;
         _irScanRangeMax = irRange;
         _irScanToEyeFactor = 1;
@@ -492,20 +618,20 @@ void EntityAIType::Load(const ParamEntry& par)
     GET_PAR(attendant);
     GET_PAR(preferRoads);
 
-    _unitInfoType = (UnitInfoType)(par >> "unitInfoType").GetInt();
+    _unitInfoType = (UnitInfoType)(config.Read(AIConfigField::unitInfoType)).GetInt();
     GET_PAR(hideUnitInfo);
 
-    GetValue(_mainSound, par >> "soundEngine");
-    GetValue(_envSound, par >> "soundEnviron");
-    GetValue(_dmgSound, par >> "soundDammage");
-    GetValue(_crashSound, par >> "soundCrash");
-    GetValue(_landCrashSound, par >> "soundLandCrash");
-    GetValue(_waterCrashSound, par >> "soundWaterCrash");
-    GetValue(_getInSound, par >> "soundGetIn");
-    GetValue(_getOutSound, par >> "soundGetOut");
-    GetValue(_servoSound, par >> "soundServo");
+    GetValue(_mainSound, config.Read(AIConfigField::soundEngine));
+    GetValue(_envSound, config.Read(AIConfigField::soundEnviron));
+    GetValue(_dmgSound, config.Read(AIConfigField::soundDammage));
+    GetValue(_crashSound, config.Read(AIConfigField::soundCrash));
+    GetValue(_landCrashSound, config.Read(AIConfigField::soundLandCrash));
+    GetValue(_waterCrashSound, config.Read(AIConfigField::soundWaterCrash));
+    GetValue(_getInSound, config.Read(AIConfigField::soundGetIn));
+    GetValue(_getOutSound, config.Read(AIConfigField::soundGetOut));
+    GetValue(_servoSound, config.Read(AIConfigField::soundServo));
 
-    const ParamEntry& extSounds = par >> "SoundEnvironExt";
+    const ParamEntry& extSounds = config.Read(AIConfigField::SoundEnvironExt);
     n = extSounds.GetEntryCount();
     _extEnvSounds.Realloc(n);
     _extEnvSounds.Resize(n);
@@ -526,7 +652,7 @@ void EntityAIType::Load(const ParamEntry& par)
     _extEnvSounds.Compact();
 
     // load weapon info
-    const ParamEntry& weapons = par >> "weapons";
+    const ParamEntry& weapons = config.Read(AIConfigField::weapons);
     _weapons.Resize(0);
     _weapons.Realloc(weapons.GetSize());
     for (int i = 0; i < weapons.GetSize(); i++)
@@ -535,7 +661,7 @@ void EntityAIType::Load(const ParamEntry& par)
     }
     _weapons.Compact();
     _magazines.Resize(0);
-    const ParamEntry& magazines = par >> "magazines";
+    const ParamEntry& magazines = config.Read(AIConfigField::magazines);
     for (int i = 0; i < magazines.GetSize(); i++)
     {
         AddMagazine(magazines[i].GetValue());
@@ -543,16 +669,16 @@ void EntityAIType::Load(const ParamEntry& par)
     _magazines.Compact();
 
     // threat
-    const ParamEntry& threat = par >> "threat";
+    const ParamEntry& threat = config.Read(AIConfigField::threat);
     _threat[VSoft] = threat[0];
     _threat[VArmor] = threat[1];
     _threat[VAir] = threat[2];
 
     // cargo
 
-    _kind = (VehicleKind)(par >> "type").GetInt();
+    _kind = (VehicleKind)(config.Read(AIConfigField::type)).GetInt();
 
-    const ParamEntry* entry = par.FindEntry("forceSupply");
+    const ParamEntry* entry = config.Find(AIConfigField::forceSupply);
     if (entry)
     {
         _forceSupply = *entry;
@@ -562,7 +688,7 @@ void EntityAIType::Load(const ParamEntry& par)
         _forceSupply = false;
     }
 
-    entry = par.FindEntry("showWeaponCargo");
+    entry = config.Find(AIConfigField::showWeaponCargo);
     if (entry)
     {
         _showWeaponCargo = *entry;
@@ -573,7 +699,7 @@ void EntityAIType::Load(const ParamEntry& par)
     }
 
     _showDmgPoint = VZero;
-    _shapeReversed = par >> "reversed";
+    _shapeReversed = config.Read(AIConfigField::reversed);
     EntityType::_shapeReversed = _shapeReversed;
 }
 

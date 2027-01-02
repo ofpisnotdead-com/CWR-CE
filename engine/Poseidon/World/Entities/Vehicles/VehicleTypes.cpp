@@ -1,4 +1,6 @@
 #include <Poseidon/World/Entities/Vehicles/VehicleTypeLookupScope.hpp>
+#include <Poseidon/Dev/Diag/ScopedTimer.hpp>
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <unordered_map>
 #include <Poseidon/Core/Application.hpp>
 
@@ -238,34 +240,39 @@ void GlobalAlive();
 
 void VehicleTypeBank::Preload()
 {
-    const VehicleTypeLookupScope lookupTypes(*this);
-    static const char* names[] = {"CfgVehicles", "CfgAmmo", "CfgNonAIVehicles"};
-    for (int n = 0; n < sizeof(names) / sizeof(*names); n++)
+    SCOPED_PERF_TIMER(World, "Preload entity types");
     {
-        const char* name = names[n];
-        const ParamEntry& vehicles = Pars >> name;
-        for (int i = 0; i < vehicles.GetEntryCount(); i++)
+        const ParamLookupScope lookup(Pars);
+        const VehicleTypeLookupScope lookupTypes(*this);
+        static const char* names[] = {"CfgVehicles", "CfgAmmo", "CfgNonAIVehicles"};
+        [[clang::no_destroy]] static const RStringB vehicleClass("vehicleClass");
+        for (int n = 0; n < sizeof(names) / sizeof(*names); n++)
         {
-            I_AM_ALIVE(); // this loop can take quite long
-            const ParamEntry& entry = vehicles.GetEntry(i);
-            const ParamClass* eClass = dynamic_cast<const ParamClass*>(&entry);
-            if (!eClass)
+            const char* name = names[n];
+            const ParamEntry& vehicles = Pars >> name;
+            for (int i = 0; i < vehicles.GetEntryCount(); i++)
             {
-                continue;
-            }
-            if (entry.FindEntry("vehicleClass"))
-            {
-                RString vehClass = entry >> "vehicleClass";
-                if (stricmp(vehClass, "Sounds") == 0)
+                I_AM_ALIVE(); // this loop can take quite long
+                const ParamEntry& entry = vehicles.GetEntry(i);
+                const ParamClass* eClass = dynamic_cast<const ParamClass*>(&entry);
+                if (!eClass)
                 {
                     continue;
                 }
-                if (stricmp(vehClass, "Mines") == 0)
+                if (const auto* category = entry.FindEntry(vehicleClass))
                 {
-                    continue;
+                    const RString vehClass = *category;
+                    if (stricmp(vehClass, "Sounds") == 0)
+                    {
+                        continue;
+                    }
+                    if (stricmp(vehClass, "Mines") == 0)
+                    {
+                        continue;
+                    }
                 }
+                New(entry.GetName());
             }
-            New(entry.GetName());
         }
     }
     if (GSoundsys)
