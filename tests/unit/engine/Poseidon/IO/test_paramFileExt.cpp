@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
+#include <Poseidon/IO/SoundNameScope.hpp>
 #include <string.h>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 
@@ -51,6 +52,23 @@ TEST_CASE("GetDefaultName preserves an existing dir prefix", "[io][paramFileExt]
         RString r = GetDefaultName("data/pic.paa", "data\\", ".paa");
         REQUIRE(strcmp((const char*)r, "data/pic.paa") == 0);
     }
+}
+
+TEST_CASE("Scoped sound names reuse a result and track changes to the input bytes", "[io][paramFileExt]")
+{
+    RString name("FX/SHOT");
+    char* spelling = name.MutableData();
+    const Poseidon::SoundNameScope scope;
+
+    const auto first = GetSoundName(name);
+    CHECK(first == RString("sound\\fx/shot.wss"));
+    CHECK(GetSoundName(name).Data() == first.Data());
+
+    spelling[4] = 'L';
+    const auto changed = GetSoundName(name);
+    CHECK(changed == RString("sound\\fx/slot.wss"));
+    CHECK(first == RString("sound\\fx/shot.wss"));
+    CHECK(GetSoundName(name).Data() == changed.Data());
 }
 
 TEST_CASE("GetSoundName accepts mission-relative sound/ paths", "[io][paramFileExt]")

@@ -1,5 +1,6 @@
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
+#include <Poseidon/IO/SoundNameScope.hpp>
 
 #include <Poseidon/IO/Streams/QBStream.hpp>
 
@@ -9,6 +10,9 @@
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
 
 #ifndef ACCESS_ONLY
 #include <Poseidon/IO/Serialization/ParamArchive.hpp>
@@ -175,9 +179,52 @@ RString GetPictureName(RString baseName)
 {
     return GetDefaultName(baseName, "data\\", ".paa");
 }
+
+struct SoundNameScope::Cache
+{
+    struct Entry
+    {
+        std::string spelling;
+        RString resolved;
+    };
+
+    Cache* previous;
+    std::unordered_map<std::uintptr_t, Entry> entries;
+
+    explicit Cache(Cache* prior) : previous(prior) {}
+};
+
+thread_local SoundNameScope::Cache* SoundNameScope::_current;
+
+SoundNameScope::SoundNameScope() : _cache(std::make_unique<Cache>(_current))
+{
+    _current = _cache.get();
+}
+
+SoundNameScope::~SoundNameScope()
+{
+    _current = _cache->previous;
+}
+
 RString GetSoundName(RString baseName)
 {
-    return GetDefaultName(baseName, "sound\\", ".wss");
+    auto* cache = SoundNameScope::_current;
+    if (!cache)
+        return GetDefaultName(baseName, "sound\\", ".wss");
+
+    const char* text = baseName.Data();
+    const auto key = reinterpret_cast<std::uintptr_t>(text);
+    auto found = cache->entries.find(key);
+    if (found != cache->entries.end() && found->second.spelling == text)
+        return found->second.resolved;
+
+    auto resolved = GetDefaultName(baseName, "sound\\", ".wss");
+    constexpr size_t maxNames = 4096;
+    if (found != cache->entries.end())
+        found->second = {text, resolved};
+    else if (cache->entries.size() < maxNames)
+        cache->entries.emplace(key, SoundNameScope::Cache::Entry{text, resolved});
+    return resolved;
 }
 
 #ifndef ACCESS_ONLY
