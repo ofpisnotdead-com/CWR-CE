@@ -309,23 +309,6 @@ EntityAIType::~EntityAIType()
     AI_ERROR(_refVehicles == 0);
 }
 
-void ViewPars::Load(const ParamEntry& cfg)
-{
-#define GET_PAR(x) _##x = cfg >> #x
-    GET_PAR(initAngleY);
-    GET_PAR(minAngleY);
-    GET_PAR(maxAngleY);
-    GET_PAR(initAngleX);
-    GET_PAR(minAngleX);
-    GET_PAR(maxAngleX);
-    GET_PAR(initFov);
-    GET_PAR(minFov);
-    GET_PAR(maxFov);
-#undef GET_PAR
-    saturateMax(_maxFov, _initFov); // force: fov is always in valid range
-    saturateMin(_minFov, _initFov);
-}
-
 void ViewPars::InitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
 {
     fov = _initFov;
