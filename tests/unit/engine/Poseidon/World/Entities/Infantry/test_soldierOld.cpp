@@ -1,10 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
+#include <Poseidon/Dev/Diag/PerfTrace.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
 #include <Poseidon/IO/Streams/QStream.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
+#include "../../../Support/test_fixtures.hpp"
 
 #include <cstring>
 #include <filesystem>
@@ -120,6 +123,74 @@ TEST_CASE("Man flare lookup validates the selected weapon slot", "[Infantry][sol
     CHECK(function.find("_currentWeapon >= 0") != std::string::npos);
     CHECK(function.find("_currentWeapon < NMagazineSlots()") != std::string::npos);
     CHECK(function.find("if (slot._muzzle)") != std::string::npos);
+}
+
+TEST_CASE("Movement action projection resolves inherited and overridden actions", "[Infantry][soldierOld][motion]")
+{
+    ParamFile pf = ParseConfig(R"(
+class TestMoves {
+    class States {
+        class Idle { speed = 1; duty = 2; Actions = "NoActions"; };
+        class Walk : Idle { speed = -0.5; };
+    };
+    class Actions { class NoActions {}; };
+    class BlendAnims {};
+    class Interpolations {};
+    transitionsInterpolated[] = {};
+    transitionsSimple[] = {};
+    transitionsDisabled[] = {};
+    vehicleActions = EmptyActions;
+};
+class BaseActions {
+    Stop = "Idle";
+    WalkF = "Idle";
+};
+class DerivedActions : BaseActions {
+    sToP = "Walk";
+    turnSpeed = 1;
+    upDegree = 2;
+    limitFast = 0;
+};
+)");
+    pf.SetFile(&pf);
+    const auto* config = pf.GetClass("DerivedActions");
+    REQUIRE(config != nullptr);
+    REQUIRE(config->GetFile() == &pf);
+    MotionType motion;
+    motion.Load(pf >> "TestMoves");
+    const auto idle = motion.GetMoveId("Idle");
+    const auto walk = motion.GetMoveId("Walk");
+    REQUIRE(idle != walk);
+    REQUIRE(idle != MoveIdNone);
+    REQUIRE(walk != MoveIdNone);
+
+    const auto& walkConfig = pf >> "TestMoves" >> "States" >> "Walk";
+    const MoveInfo regular(&motion, walkConfig);
+    CHECK(regular.GetSpeed() == 2);
+    CHECK(regular.GetDuty() == 2);
+
+    const std::string tracePath = TestFixtures::GetTempFilePath("motion-action-projection.jsonl");
+    {
+        struct DisableTrace
+        {
+            ~DisableTrace() { Dev::Perf::Trace::Disable(); }
+        } trace;
+        REQUIRE(Dev::Perf::Trace::Enable(tracePath.c_str()));
+        const ParamLookupScope scope(pf);
+        const ActionMap map({config, &motion});
+        CHECK(map.GetAction(ManActStop) == walk);
+        CHECK(map.GetAction(ManActWalkF) == idle);
+        CHECK(map.GetAction(ManActTurnL) == MoveIdNone);
+        const MoveInfo projected(&motion, walkConfig);
+        CHECK(projected.GetSpeed() == regular.GetSpeed());
+        CHECK(projected.GetDuty() == regular.GetDuty());
+    }
+    std::ifstream trace(tracePath);
+    std::ostringstream events;
+    events << trace.rdbuf();
+    CHECK(events.str().find("\"name\":\"Project movement action fields\"") != std::string::npos);
+    trace.close();
+    std::filesystem::remove(tracePath);
 }
 
 TEST_CASE("MotionType rejects an out-of-range path destination", "[Infantry][soldierOld][motion]")

@@ -2,6 +2,7 @@
 #include <Poseidon/Core/DynEnum.hpp>
 #include <Poseidon/Core/IdString.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#include <string>
 
 TEST_CASE("dynEnum: case-sensitive add and lookup", "[core][dynEnum]")
 {
@@ -29,6 +30,40 @@ TEST_CASE("dynEnum: case-insensitive add and lookup", "[core][dynEnum]")
     REQUIRE(e.GetValue("HELLO") == 0);
     REQUIRE(e.GetValue("World") == 1);
     REQUIRE(e.GetValue("missing") == -1);
+}
+
+TEST_CASE("dynEnum: reserved lookup preserves IDs and bounded names", "[core][dynEnum]")
+{
+    Poseidon::DynEnum e;
+    e.Reserve(512);
+    for (int i = 0; i < 512; ++i)
+    {
+        const std::string name = "State" + std::to_string(i);
+        REQUIRE(e.AddValue(name.c_str()) == i);
+    }
+
+    e.Reserve(1024);
+    const std::string longUpper = std::string(255, 'A') + "first";
+    const std::string longLower = std::string(255, 'a') + "second";
+    REQUIRE(e.AddValue(longUpper.c_str()) == 512);
+    REQUIRE(e.AddValue(longLower.c_str()) == 512);
+    e.Close();
+
+    for (int i = 0; i < 512; ++i)
+    {
+        const std::string lookup = "STATE" + std::to_string(i);
+        const std::string stored = "state" + std::to_string(i);
+        REQUIRE(e.GetValue(lookup.c_str()) == i);
+        REQUIRE(e.GetName(i) == RStringB(stored.c_str()));
+    }
+    REQUIRE(e.GetValue(longLower.c_str()) == 512);
+    REQUIRE(e.GetName(512).GetLength() == 255);
+    REQUIRE(e.FirstInvalidValue() == 513);
+
+    e.Clear();
+    e.Reserve(128);
+    REQUIRE(e.GetValue(longUpper.c_str()) == -1);
+    REQUIRE(e.AddValue("Ready") == 0);
 }
 
 TEST_CASE("idString: table construction and lookup", "[core][idString]")

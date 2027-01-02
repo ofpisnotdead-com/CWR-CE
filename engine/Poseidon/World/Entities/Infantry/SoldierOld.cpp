@@ -386,7 +386,9 @@ void MotionType::Load(const ParamEntry& entry)
     const ParamEntry& states = entry >> "States";
 
     _moveIds.Clear();
-    for (int i = 0; i < states.GetEntryCount(); i++)
+    const int stateCount = states.GetEntryCount();
+    _moveIds.Reserve(stateCount);
+    for (int i = 0; i < stateCount; i++)
     {
         const ParamEntry& sub = states.GetEntry(i);
         _moveIds.AddValue(sub.GetName());

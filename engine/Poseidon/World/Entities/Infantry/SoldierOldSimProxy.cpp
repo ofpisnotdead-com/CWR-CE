@@ -1,3 +1,5 @@
+#include <Poseidon/IO/ParamFile/ParamLookupScope.hpp>
+#include <Poseidon/Dev/Diag/ScopedTimer.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -1017,9 +1019,22 @@ ActionMap::ActionMap(const ActionMapName& name)
     _upDegree = e >> "upDegree";
     _limitFast = e >> "limitFast";
 
-#define ACTION(x) _actions[ManAct##x] = _name.motion->GetMoveId(e >> #x);
+    static constexpr const char* names[] = {
+#define ACTION(x) #x,
 #include <Poseidon/World/Entities/Infantry/ManActions.hpp>
 #undef ACTION
+    };
+    static_assert(std::size(names) == ManActN);
+    static const ParamLookupScope::Fields fields(names, std::size(names));
+    const auto start = Dev::Perf::Now();
+    const auto* resolved = fields.ResolveShared(e);
+    for (size_t i = 0; i < std::size(names); ++i)
+    {
+        const auto& action = resolved && resolved[i] ? *resolved[i] : e >> names[i];
+        _actions[i] = _name.motion->GetMoveId(action);
+    }
+    if (resolved)
+        Dev::Perf::EmitTraceEvent(Foundation::LogCategory::World, "Project movement action fields", start);
 }
 
 MovesType::MovesType(const MovesTypeName& name)
@@ -1045,11 +1060,11 @@ MovesType::MovesType(const MovesTypeName& name)
     {
         MoveId id = MoveId(i);
         RStringB moveName = _name.motionType->GetMoveName(id);
-        if (!states.FindEntry(moveName))
+        const ParamEntry* entry = states.FindEntry(moveName);
+        if (!entry)
         {
             continue;
         }
-        const ParamEntry* entry = &(states >> moveName);
         if (statesExt)
         {
             const ParamEntry* entryExt = statesExt->FindEntry(moveName);
@@ -1156,8 +1171,73 @@ BlendAnimType::BlendAnimType(const BlendAnimTypeName& name)
     Load(name.motion->GetSkeleton(), *name.cfg);
 }
 
+namespace
+{
+#define MOVE_CONFIG_FIELDS(X) \
+    X(file)                   \
+    X(preload)                \
+    X(Actions)                \
+    X(disableWeapons)         \
+    X(disableWeaponsLong)     \
+    X(enableOptics)           \
+    X(showWeaponAim)          \
+    X(enableMissile)          \
+    X(enableBinocular)        \
+    X(showItemInHand)         \
+    X(showItemInRightHand)    \
+    X(showHandGun)            \
+    X(onLandBeg)              \
+    X(onLandEnd)              \
+    X(onLadder)               \
+    X(speed)                  \
+    X(duty)                   \
+    X(soundEnabled)           \
+    X(soundOverride)          \
+    X(soundEdge1)             \
+    X(soundEdge2)             \
+    X(relSpeedMin)            \
+    X(relSpeedMax)            \
+    X(aiming)                 \
+    X(legs)                   \
+    X(head)                   \
+    X(equivalentTo)           \
+    X(variantAfter)           \
+    X(interpolationSpeed)     \
+    X(interpolationRestart)   \
+    X(limitGunMovement)       \
+    X(terminal)               \
+    X(aimPrecision)           \
+    X(visibleSize)            \
+    X(variantsPlayer)         \
+    X(variantsAI)
+
+enum class MoveConfigField
+{
+#define MOVE_CONFIG_FIELD_ID(name) name,
+    MOVE_CONFIG_FIELDS(MOVE_CONFIG_FIELD_ID)
+#undef MOVE_CONFIG_FIELD_ID
+};
+
+constexpr const char* moveConfigFieldNames[] = {
+#define MOVE_CONFIG_FIELD_NAME(name) #name,
+    MOVE_CONFIG_FIELDS(MOVE_CONFIG_FIELD_NAME)
+#undef MOVE_CONFIG_FIELD_NAME
+};
+#undef MOVE_CONFIG_FIELDS
+} // namespace
+
 MoveInfo::MoveInfo(MotionType* motion, const ParamEntry& entry)
 {
+    static const ParamLookupScope::Fields fields(moveConfigFieldNames, std::size(moveConfigFieldNames));
+    const auto* resolved = fields.ResolveShared(entry);
+    const auto read = [&](MoveConfigField field) -> const ParamEntry&
+    {
+        const auto i = static_cast<size_t>(field);
+        if (resolved && resolved[i])
+            return *resolved[i];
+        return entry >> moveConfigFieldNames[i];
+    };
+
     _motion = motion;
 
     const ParamEntry& actionMaps = motion->GetEntry() >> "Actions";
@@ -1165,75 +1245,75 @@ MoveInfo::MoveInfo(MotionType* motion, const ParamEntry& entry)
 
     motion->InitNoActions(&(actionMaps >> "NoActions"));
 
-    RStringB file = entry >> "file";
+    RStringB file = read(MoveConfigField::file);
     if (file.GetLength() > 0)
     {
         AnimationRTName name;
         name.name = GetAnimationName(file);
         name.skeleton = motion->GetSkeleton();
 
-        bool preload = entry >> "preload";
+        bool preload = read(MoveConfigField::preload);
         _move = AnimationRTBank.New(name);
         if (preload)
         {
             _move->AddPreloadCount();
         }
     }
-    RStringB actionsName = entry >> "Actions";
+    RStringB actionsName = read(MoveConfigField::Actions);
     _actions = motion->NewActionMap(&(actionMaps >> actionsName));
-    _disableWeapons = entry >> "disableWeapons";
-    _disableWeaponsLong = entry >> "disableWeaponsLong";
-    _enableOptics = entry >> "enableOptics";
-    _showWeaponAim = entry >> "showWeaponAim";
-    _enableMissile = entry >> "enableMissile";
-    _enableBinocular = entry >> "enableBinocular";
+    _disableWeapons = read(MoveConfigField::disableWeapons);
+    _disableWeaponsLong = read(MoveConfigField::disableWeaponsLong);
+    _enableOptics = read(MoveConfigField::enableOptics);
+    _showWeaponAim = read(MoveConfigField::showWeaponAim);
+    _enableMissile = read(MoveConfigField::enableMissile);
+    _enableBinocular = read(MoveConfigField::enableBinocular);
 
-    _showItemInHand = entry >> "showItemInHand";
-    _showItemInRightHand = entry >> "showItemInRightHand";
-    _showHandGun = entry >> "showHandGun";
+    _showItemInHand = read(MoveConfigField::showItemInHand);
+    _showItemInRightHand = read(MoveConfigField::showItemInRightHand);
+    _showHandGun = read(MoveConfigField::showHandGun);
 
-    _onLandBeg = entry >> "onLandBeg";
-    _onLandEnd = entry >> "onLandEnd";
-    _onLadder = entry >> "onLadder";
+    _onLandBeg = read(MoveConfigField::onLandBeg);
+    _onLandEnd = read(MoveConfigField::onLandEnd);
+    _onLadder = read(MoveConfigField::onLadder);
 
-    _speed = entry >> "speed";
+    _speed = read(MoveConfigField::speed);
     if (_speed < 0)
     {
         _speed = -1 / _speed;
     }
-    _duty = entry >> "duty";
-    _soundEnabled = entry >> "soundEnabled";
+    _duty = read(MoveConfigField::duty);
+    _soundEnabled = read(MoveConfigField::soundEnabled);
 
-    _soundOverride = entry >> "soundOverride"; // default - no override
-    _soundEdge1 = entry >> "soundEdge1";       // default - no override
-    _soundEdge2 = entry >> "soundEdge2";       // default - no override
+    _soundOverride = read(MoveConfigField::soundOverride); // default - no override
+    _soundEdge1 = read(MoveConfigField::soundEdge1);       // default - no override
+    _soundEdge2 = read(MoveConfigField::soundEdge2);       // default - no override
 
-    _relSpeedMin = entry >> "relSpeedMin";
-    _relSpeedMax = entry >> "relSpeedMax";
-    RStringB aimingName = entry >> "aiming";
-    RStringB legsName = entry >> "legs";
-    RStringB headName = entry >> "head";
+    _relSpeedMin = read(MoveConfigField::relSpeedMin);
+    _relSpeedMax = read(MoveConfigField::relSpeedMax);
+    RStringB aimingName = read(MoveConfigField::aiming);
+    RStringB legsName = read(MoveConfigField::legs);
+    RStringB headName = read(MoveConfigField::head);
     _aiming = motion->NewBlendAnimType(blendAnimTypes >> aimingName);
     _legs = motion->NewBlendAnimType(blendAnimTypes >> legsName);
     _head = motion->NewBlendAnimType(blendAnimTypes >> headName);
 
-    _equivalentTo = motion->GetMoveId(entry >> "equivalentTo");
-    _variantAfterMin = (entry >> "variantAfter")[0];
-    _variantAfterMid = (entry >> "variantAfter")[1];
-    _variantAfterMax = (entry >> "variantAfter")[2];
-    _interpolSpeed = entry >> "interpolationSpeed";
-    _interpolRestart = entry >> "interpolationRestart";
+    _equivalentTo = motion->GetMoveId(read(MoveConfigField::equivalentTo));
+    _variantAfterMin = (read(MoveConfigField::variantAfter))[0];
+    _variantAfterMid = (read(MoveConfigField::variantAfter))[1];
+    _variantAfterMax = (read(MoveConfigField::variantAfter))[2];
+    _interpolSpeed = read(MoveConfigField::interpolationSpeed);
+    _interpolRestart = read(MoveConfigField::interpolationRestart);
 
-    _limitGunMovement = entry >> "limitGunMovement";
+    _limitGunMovement = read(MoveConfigField::limitGunMovement);
 
-    _terminal = entry >> "terminal"; // all movement stops here
+    _terminal = read(MoveConfigField::terminal); // all movement stops here
 
-    _aimPrecision = entry >> "aimPrecision";
+    _aimPrecision = read(MoveConfigField::aimPrecision);
 
-    _visibleSize = entry >> "visibleSize";
+    _visibleSize = read(MoveConfigField::visibleSize);
 
-    LoadVariants(_variantsPlayer, nullptr, entry >> "variantsPlayer");
-    LoadVariants(_variantsAI, &_variantsPlayer, entry >> "variantsAI");
+    LoadVariants(_variantsPlayer, nullptr, read(MoveConfigField::variantsPlayer));
+    LoadVariants(_variantsAI, &_variantsPlayer, read(MoveConfigField::variantsAI));
 }
 
 void MoveInfo::LoadVariants(AutoArray<MoveVariant>& vars, AutoArray<MoveVariant>* defaultVars,

@@ -28,6 +28,7 @@ class DynEnumCS
 	~DynEnumCS();
 
 	void Clear();
+	void Reserve(int count);
 	// call once all values are added
 	void Close();
 
