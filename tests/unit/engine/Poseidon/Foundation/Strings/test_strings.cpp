@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
+#include <Poseidon/Foundation/Strings/JoinStrings.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Strings/Bstring.hpp>
 #include <array>
@@ -13,6 +14,32 @@
 #include <string>
 
 using Catch::Matchers::Equals;
+
+TEST_CASE("JoinStrings puts separators between entries", "[strings][join]")
+{
+    using Poseidon::Foundation::JoinStrings;
+
+    CHECK(JoinStrings(std::array<std::string_view, 0>{}, " | ").empty());
+    CHECK(JoinStrings(std::array{"first"}, " | ") == "first");
+    CHECK(JoinStrings(std::array{"first", "second", "third"}, " | ") == "first | second | third");
+    CHECK(JoinStrings(std::array{"", "middle", ""}, " | ") == " | middle | ");
+    CHECK(JoinStrings(std::array{"first", "second"}, "") == "firstsecond");
+}
+
+TEST_CASE("JoinStrings joins projected values in input order", "[strings][join]")
+{
+    using Poseidon::Foundation::JoinStrings;
+
+    struct Backend
+    {
+        std::string_view code;
+    };
+    const std::array backends{Backend{"openal"}, Backend{"dummy"}};
+    CHECK(JoinStrings(backends, ", ", &Backend::code) == "openal, dummy");
+
+    const std::array pointers{&backends[1], &backends[0]};
+    CHECK(JoinStrings(pointers, ", ", [](const Backend* backend) { return backend->code; }) == "dummy, openal");
+}
 
 // Batch 1: RString - Basic Construction and Operations
 

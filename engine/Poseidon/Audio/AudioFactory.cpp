@@ -1,5 +1,6 @@
 
 #include <Poseidon/Audio/AudioFactory.hpp>
+#include <Poseidon/Foundation/Strings/JoinStrings.hpp>
 #include <stddef.h>
 #include <algorithm>
 #include <Poseidon/Foundation/platform.hpp>
@@ -97,17 +98,6 @@ AudioCreateResult TryCreate(const RegisteredAudioBackend& backend)
     return result;
 }
 
-std::string JoinBackendCodes(const std::vector<AudioBackendInfo>& backends)
-{
-    std::string joined;
-    for (size_t i = 0; i < backends.size(); ++i)
-    {
-        if (i > 0)
-            joined += ", ";
-        joined += backends[i].codeName;
-    }
-    return joined;
-}
 } // namespace
 
 bool AudioFactory::Register(const AudioBackendDescriptor& descriptor)
@@ -164,12 +154,13 @@ std::vector<AudioBackendInfo> AudioFactory::EnumerateAvailable()
 
 std::string AudioFactory::DescribeRegisteredCodes()
 {
-    return JoinBackendCodes(EnumerateRegistered());
+    return Foundation::JoinStrings(PreferredBackends(), ", ",
+                                   [](const RegisteredAudioBackend* backend) { return backend->descriptor.codeName; });
 }
 
 std::string AudioFactory::DescribeAvailableCodes()
 {
-    return JoinBackendCodes(EnumerateAvailable());
+    return Foundation::JoinStrings(EnumerateAvailable(), ", ", &AudioBackendInfo::codeName);
 }
 
 } // namespace Poseidon
